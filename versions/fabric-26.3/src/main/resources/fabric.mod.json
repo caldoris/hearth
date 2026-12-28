@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "hearth",
+  "version": "${version}",
+  "name": "Hearth",
+  "description": "Adds a Hearth menu with friends, parties, encrypted DMs, and joinable-world invites that never touch the Minecraft server you're playing on.",
+  "authors": [
+    "Caldoris"
+  ],
+  "contact": {
+    "homepage": "https://openpuppies.com/",
+    "sources": "https://openpuppies.com/"
+  },
+  "license": "MIT",
+  "icon": "assets/hearth/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "caldoris.hearth.HearthClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "hearth.client.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "hearth.hiding.mixins.json",
+      "environment": "client"
+    },
+    {
+      "config": "hearth.optional.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

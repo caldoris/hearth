@@ -1,0 +1,126 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+}
+
+base {
+	archivesName = "hearth"
+}
+
+def commonDir = file('../../fabric-common')
+def coreDir = file('../../core')
+
+def rewrites = []
+file('rewrites.txt').eachLine { line ->
+	if (line.trim().isEmpty() || line.startsWith('#')) return
+	def parts = line.split(' => ', 2)
+	rewrites << [java.util.regex.Pattern.compile(parts[0]), parts[1]]
+}
+
+def fairplay = project.hasProperty('fairplay')
+def hiderFiles = ['caldoris/hearth/hiding/**', 'caldoris/hearth/modtools/ModHider.java']
+if (fairplay) base.archivesName = "hearth-fairplay"
+def skipping = false // inside a //#hider ... //#end block
+
+def assembleSources = tasks.register('assembleSources', Sync) {
+	filteringCharset = 'UTF-8'
+	duplicatesStrategy = DuplicatesStrategy.INCLUDE
+	inputs.property('fairplay', fairplay)
+	if (fairplay) exclude hiderFiles
+	inputs.file('rewrites.txt')
+	from("${commonDir}/src/client/java") {
+		exclude { FileTreeElement e -> !e.directory && file("src/client/java/${e.relativePath.pathString}").exists() }
+		filter { String line ->
+			if (fairplay) {
+				if (line.trim() == '//#hider') { skipping = true; return null }
+				if (line.trim() == '//#end') { skipping = false; return null }
+				if (skipping) return null
+			}
+			rewrites.inject(line) { text, r -> r[0].matcher(text).replaceAll(r[1]) }
+		}
+	}
+	from("${coreDir}/src/main/java")
+	from("${coreDir}/src/modern/java")
+	from('src/client/java')
+	into layout.buildDirectory.dir('assembled-src/client')
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"hearth" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+sourceSets {
+	client {
+		java.srcDirs = [assembleSources]
+		resources.srcDir "${commonDir}/src/client/resources"
+	}
+	main {
+		resources.srcDir "${commonDir}/src/main/resources"
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+	inputs.property 'fairplay', fairplay
+	def outDir = destinationDir
+	if (fairplay) doLast {
+		def json = new File(outDir, 'fabric.mod.json')
+		def mod = new groovy.json.JsonSlurper().parse(json)
+		mod.name = 'Hearth Fairplay'
+		mod.mixins.removeAll { it.config == 'hearth.hiding.mixins.json' }
+		json.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(mod))
+	}
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.named('processClientResources') {
+	inputs.property 'fairplay', fairplay
+	if (fairplay) exclude 'hearth.hiding.mixins.json'
+	inputs.property "mixin_compat", project.mixin_compat
+	filesMatching("*.mixins.json") {
+		filter { String line -> line.replace('JAVA_25', project.mixin_compat) }
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = Integer.parseInt(project.java_version)
+	it.options.encoding = 'UTF-8'
+	it.options.compilerArgs.addAll(['-Xmaxerrs', '1000'])
+}
+
+java {
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.toVersion(project.java_version)
+	targetCompatibility = JavaVersion.toVersion(project.java_version)
+}
+
+jar {
+	def projectName = project.name
+	inputs.property "projectName", projectName
+
+	from("../../LICENSE") {
+		rename { "${it}_$projectName" }
+	}
+}
+
+processResources {
+	from("../../hearth-firebase.properties")
+}

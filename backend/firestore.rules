@@ -1,0 +1,319 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function ownsUuid(uuid) {
+      return signedIn() && request.auth.uid == uuid;
+    }
+
+    function partyDoc(partyId) {
+      return get(/databases/$(database)/documents/parties/$(partyId)).data;
+    }
+
+    function controlDoc(uuid) {
+      return get(/databases/$(database)/documents/parentalControls/$(uuid)).data;
+    }
+
+    function blockedBy(blocker, sender) {
+      return exists(/databases/$(database)/documents/blocks/$(blocker + '_' + sender));
+    }
+
+    match /blocks/{id} {
+      allow get, delete: if ownsUuid(id.split('_')[0]);
+      allow list: if ownsUuid(resource.data.blocker);
+      allow create, update: if ownsUuid(request.resource.data.blocker)
+        && id == request.resource.data.blocker + '_' + request.resource.data.blocked;
+    }
+
+    match /reports/{id} {
+      allow create, update: if ownsUuid(request.resource.data.reporterUuid)
+        && id == request.resource.data.reporterUuid + '_' + request.resource.data.reportedUuid
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 500
+        && request.resource.data.context is string && request.resource.data.context.size() <= 9000;
+      allow read, delete: if false;
+    }
+
+    match /users/{uuid} {
+      allow read: if true;
+      allow create: if ownsUuid(uuid);
+      allow update: if ownsUuid(uuid) && parentalLocksRespected(uuid);
+    }
+
+    match /accountKeys/{uuid} {
+      allow read: if ownsUuid(uuid);
+      allow create: if ownsUuid(uuid);
+      allow update, delete: if false;
+    }
+
+    match /usernames/{name} {
+      allow read: if true;
+      allow write: if ownsUuid(request.resource.data.uuid);
+    }
+
+    match /friendRequests/{id} {
+      allow get: if signedIn() && (id.split('_')[0] == request.auth.uid || id.split('_')[1] == request.auth.uid);
+      allow list: if ownsUuid(resource.data.fromUuid) || ownsUuid(resource.data.toUuid);
+      allow create: if ownsUuid(request.resource.data.fromUuid)
+        && id == request.resource.data.fromUuid + '_' + request.resource.data.toUuid
+        && !blockedBy(request.resource.data.toUuid, request.resource.data.fromUuid)
+        && approvalOk(request.resource.data.fromUuid, request.resource.data.toUuid, 'send');
+      allow delete: if ownsUuid(resource.data.fromUuid) || ownsUuid(resource.data.toUuid);
+    }
+
+    match /friendships/{id} {
+      allow read: if true;
+      allow create: if (ownsUuid(request.resource.data.b)
+            && exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.a + '_' + request.resource.data.b))
+            && approvalOk(request.resource.data.b, request.resource.data.a, 'accept'))
+        || (ownsUuid(request.resource.data.a)
+            && exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.b + '_' + request.resource.data.a))
+            && approvalOk(request.resource.data.a, request.resource.data.b, 'accept'));
+      allow delete: if ownsUuid(resource.data.a) || ownsUuid(resource.data.b);
+    }
+
+    function kindOf(p) {
+      return p.get('kind', 'PARTY');
+    }
+
+    function isLeaderOf(p) {
+      return p.members.size() > 0 && p.members[0] == request.auth.uid;
+    }
+
+    function isAdminOf(p) {
+      return request.auth.uid in p.get('admins', []);
+    }
+
+    function sameKind() {
+      return kindOf(request.resource.data) == kindOf(resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    function noNewMembers() {
+      return request.resource.data.members.toSet().difference(resource.data.members.toSet()).size() == 0;
+    }
+
+    function adminsStillMembers() {
+      return request.resource.data.get('admins', []).toSet().difference(request.resource.data.members.toSet()).size() == 0;
+    }
+
+    function lookOk() {
+      return request.resource.data.get('icon', '') is string && request.resource.data.get('icon', '').size() <= 4
+        && request.resource.data.get('color', 0) is int && request.resource.data.get('name', '').size() <= 30;
+    }
+
+    function leaderEdit() {
+      return isLeaderOf(resource.data) && lookOk() && sameKind() && noNewMembers() && adminsStillMembers()
+        && request.resource.data.members.size() > 0
+        && request.resource.data.members[0] in resource.data.members;
+    }
+
+    function adminEdit() {
+      return isAdminOf(resource.data) && lookOk() && sameKind() && noNewMembers()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'icon', 'color'])
+        && request.resource.data.members[0] == resource.data.members[0]
+        && !resource.data.members.toSet().difference(request.resource.data.members.toSet())
+              .hasAny(resource.data.get('admins', []).concat([resource.data.members[0]]));
+    }
+
+    function stampedRecently() {
+      return exists(/databases/$(database)/documents/partyCooldowns/$(request.auth.uid))
+        && get(/databases/$(database)/documents/partyCooldowns/$(request.auth.uid)).data.joinedAt > request.time - duration.value(10, 'm');
+    }
+
+    function hasInviteTo(partyId) {
+      return exists(/databases/$(database)/documents/partyInvites/$(partyId + '_' + request.auth.uid));
+    }
+
+    function selfJoin(partyId) {
+      return sameKind() && signedIn() && !(request.auth.uid in resource.data.members)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+        && hasInviteTo(partyId)
+        && (kindOf(resource.data) == 'GROUP' || stampedRecently());
+    }
+
+    function selfLeave(partyId) {
+      return sameKind() && signedIn() && request.auth.uid in resource.data.members
+        && request.auth.uid != resource.data.members[0]
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'admins'])
+        && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+        && request.resource.data.get('admins', []) == resource.data.get('admins', []).removeAll([request.auth.uid]);
+    }
+
+    function leaderLeave(partyId) {
+      return sameKind() && signedIn() && isLeaderOf(resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'admins'])
+        && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+        && request.resource.data.get('admins', []) == resource.data.get('admins', []).removeAll([request.auth.uid]);
+    }
+
+    match /parties/{partyId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.get('admins', []) == []
+        && kindOf(request.resource.data) in ['PARTY', 'GROUP'];
+      allow update: if leaderEdit() || adminEdit() || selfJoin(partyId) || selfLeave(partyId) || leaderLeave(partyId);
+      allow delete: if signedIn() && (isLeaderOf(resource.data) || resource.data.members == [request.auth.uid]);
+    }
+
+    match /partyKeys/{id} {
+      allow read: if true;
+      allow create, update: if ownsUuid(request.resource.data.ownerUuid);
+      allow delete: if ownsUuid(resource.data.ownerUuid);
+    }
+
+    match /partyReadMarkers/{id} {
+      allow read: if true;
+      allow create, update: if ownsUuid(request.resource.data.ownerUuid);
+      allow delete: if ownsUuid(resource.data.ownerUuid);
+    }
+
+    function mayInvite(p) {
+      let mode = p.get('inviteMode', 'ANYONE');
+      return request.auth.uid in p.members
+        && mode != 'CLOSED'
+        && (mode == 'ANYONE'
+            || (mode == 'LEADER_AND_ADMINS' && (isLeaderOf(p) || isAdminOf(p)))
+            || (mode == 'LEADER_ONLY' && isLeaderOf(p)));
+    }
+
+    function stampIsNow() {
+      return request.resource.data.joinedAt == request.time;
+    }
+
+    match /partyCooldowns/{uuid} {
+      allow read: if ownsUuid(uuid);
+      allow create: if ownsUuid(uuid) && request.resource.data.keys().hasOnly(['joinedAt']) && stampIsNow();
+      allow update: if ownsUuid(uuid) && request.resource.data.keys().hasOnly(['joinedAt']) && stampIsNow()
+        && (request.time >= resource.data.joinedAt + duration.value(48, 'h')
+            || !exists(/databases/$(database)/documents/parentalControls/$(uuid)));
+      allow delete: if false;
+    }
+
+    match /partyInvites/{id} {
+      allow get: if signedIn() && id.split('_').size() == 2 && id.split('_')[1] == request.auth.uid;
+      allow list: if ownsUuid(resource.data.toUuid) || ownsUuid(resource.data.fromUuid);
+      allow create, update: if ownsUuid(request.resource.data.fromUuid)
+        && id == request.resource.data.partyId + '_' + request.resource.data.toUuid
+        && request.auth.uid in partyDoc(request.resource.data.partyId).members
+        && mayInvite(partyDoc(request.resource.data.partyId))
+        && !blockedBy(request.resource.data.toUuid, request.resource.data.fromUuid);
+      allow delete: if ownsUuid(resource.data.fromUuid) || ownsUuid(resource.data.toUuid);
+    }
+
+    match /userSettings/{uuid} {
+      allow read, write: if ownsUuid(uuid);
+    }
+
+    match /skinLibrary/{id} {
+      allow read: if ownsUuid(resource.data.ownerUuid);
+      allow create: if ownsUuid(request.resource.data.ownerUuid)
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.variant in ['classic', 'slim']
+        && request.resource.data.png is string && request.resource.data.png.size() <= 60000;
+      allow update: if ownsUuid(resource.data.ownerUuid)
+        && request.resource.data.ownerUuid == resource.data.ownerUuid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.variant in ['classic', 'slim'];
+      allow delete: if ownsUuid(resource.data.ownerUuid);
+    }
+
+    function partyControls(partyId, target) {
+      let p = partyDoc(partyId);
+      return kindOf(p) == 'PARTY'
+        && target in p.members
+        && target != p.members[0]
+        && !(target in p.get('admins', []))
+        && mayParent(p);
+    }
+
+    function mayParent(p) {
+      return p.members[0] == request.auth.uid
+        || (request.auth.uid in p.get('admins', []) && !(request.auth.uid in p.get('noParentAdmins', [])));
+    }
+
+    function moderatesParty(partyId) {
+      let p = partyDoc(partyId);
+      return kindOf(p) == 'PARTY' && mayParent(p);
+    }
+
+    function stillInParty(partyId, uuid) {
+      return exists(/databases/$(database)/documents/parties/$(partyId)) && uuid in partyDoc(partyId).members;
+    }
+
+    function parentalLocks(uuid) {
+      return exists(/databases/$(database)/documents/parentalControls/$(uuid))
+        ? controlDoc(uuid).locks
+        : {};
+    }
+
+    function parentalLocksRespected(uuid) {
+      let locks = parentalLocks(uuid);
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !('noDnd' in locks) || !('presence' in changed)
+              || request.resource.data.presence != 'DO_NOT_DISTURB';
+    }
+
+    function approvalOk(me, other, type) {
+      return !('friendApproval' in parentalLocks(me))
+        || (exists(/databases/$(database)/documents/parentalApprovals/$(me + '_' + other))
+            && get(/databases/$(database)/documents/parentalApprovals/$(me + '_' + other)).data.status == 'approved'
+            && get(/databases/$(database)/documents/parentalApprovals/$(me + '_' + other)).data.get('type', 'accept') == type);
+    }
+
+    match /parentalControls/{uuid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && partyControls(request.resource.data.partyId, uuid)
+        && !('leftAt' in request.resource.data);
+      allow update: if signedIn() && (
+        (partyControls(request.resource.data.partyId, uuid)
+          && request.resource.data.partyId == resource.data.partyId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['locks', 'partyId', 'setBy', 'updatedAt']))
+        || (ownsUuid(uuid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['leftAt'])
+          && request.resource.data.leftAt == request.time
+          && !stillInParty(resource.data.partyId, uuid)));
+      allow delete: if signedIn() && (
+        partyControls(resource.data.partyId, uuid)
+        || (moderatesParty(resource.data.partyId) && resource.data.get('leftAt', null) != null)
+        || (ownsUuid(uuid)
+          && (!exists(/databases/$(database)/documents/parties/$(resource.data.partyId))
+              || (!stillInParty(resource.data.partyId, uuid)
+                  && resource.data.get('leftAt', null) != null
+                  && request.time > resource.data.leftAt + duration.value(48, 'h')))));
+    }
+
+    match /parentalApprovals/{id} {
+      allow get: if signedIn() && ((resource == null && id.split('_')[0] == request.auth.uid)
+        || (resource != null && (resource.data.childUuid == request.auth.uid || moderatesParty(resource.data.partyId))));
+      allow list: if ownsUuid(resource.data.childUuid) || moderatesParty(resource.data.partyId);
+      allow create: if ownsUuid(request.resource.data.childUuid) && request.resource.data.status == 'pending'
+        && id == request.resource.data.childUuid + '_' + request.resource.data.otherUuid;
+      allow update: if signedIn() && moderatesParty(resource.data.partyId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if ownsUuid(resource.data.childUuid) || moderatesParty(resource.data.partyId);
+    }
+
+    match /config/{docId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /joinFailures/{id} {
+      allow create: if ownsUuid(request.resource.data.joinerUuid);
+      allow update: if ownsUuid(resource.data.joinerUuid);
+      allow read, delete: if ownsUuid(resource.data.hostUuid);
+    }
+
+    match /gameInvites/{id} {
+      allow read: if ownsUuid(resource.data.toUuid) || ownsUuid(resource.data.fromUuid);
+      allow create: if ownsUuid(request.resource.data.fromUuid)
+        && !blockedBy(request.resource.data.toUuid, request.resource.data.fromUuid);
+      allow delete: if ownsUuid(resource.data.toUuid) || ownsUuid(resource.data.fromUuid);
+    }
+  }
+}

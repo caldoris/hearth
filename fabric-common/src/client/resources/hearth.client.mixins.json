@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "package": "caldoris.hearth.mixin.client",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "TitleScreenMixin",
+    "PauseScreenMixin",
+    "ChatScreenMixin",
+    "ScreenAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}

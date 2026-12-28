@@ -1,0 +1,11 @@
+[
+  {
+    "modid": "hearth",
+    "name": "Hearth",
+    "description": "Friends, direct messages, guild chat and more, shared with Hearth on newer Minecraft versions.",
+    "version": "${version}",
+    "mcversion": "1.8.9",
+    "logoFile": "icon.png",
+    "authorList": ["Caldoris"]
+  }
+]

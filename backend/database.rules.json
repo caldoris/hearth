@@ -1,0 +1,84 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "signals": {
+      "$uid": {
+        ".read": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
+        "p": {
+          "$sender": {
+            ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $sender",
+            ".validate": "newData.hasChildren(['s', 't'])"
+          }
+        },
+        "$kind": {
+          ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && $kind !== 'p'",
+          ".validate": "$kind === 'p' || newData.isNumber()"
+        }
+      }
+    },
+    "presence": {
+      "$uid": {
+        ".read": "auth != null && !root.child('bans').child(auth.uid).exists()",
+        ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['state', 'lastSeen'])"
+      }
+    },
+    "blocks": {
+      "$uid": {
+        ".read": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
+        "$blocked": {
+          ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid"
+        }
+      }
+    },
+    "inbox": {
+      "$to": {
+        ".read": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $to",
+        ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $to && !newData.exists()",
+        ".indexOn": [
+          "fromUuid"
+        ],
+        "$id": {
+          ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && ((!data.exists() && newData.child('fromUuid').val() === auth.uid && !root.child('blocks').child($to).child(auth.uid).exists()) || (data.exists() && !newData.exists() && auth.uid === $to))",
+          ".validate": "newData.hasChildren(['fromUuid', 'nonce', 'ciphertext', 'createdAt']) && newData.child('ciphertext').isString() && newData.child('ciphertext').val().length < 300000"
+        }
+      }
+    },
+    "partyChat": {
+      "$partyId": {
+        ".read": "auth != null && !root.child('bans').child(auth.uid).exists()",
+        ".indexOn": [
+          "createdAt",
+          "fromUuid"
+        ],
+        "$id": {
+          ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && ((!data.exists() && newData.child('fromUuid').val() === auth.uid) || (data.exists() && !newData.exists() && data.child('fromUuid').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['fromUuid', 'nonce', 'ciphertext', 'createdAt']) && newData.child('ciphertext').isString() && newData.child('ciphertext').val().length < 300000"
+        }
+      }
+    },
+    "archive": {
+      "$uid": {
+        ".read": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
+        ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
+        "lines": {
+          ".indexOn": [
+            "updatedAt"
+          ]
+        },
+        "images": {
+          ".indexOn": [
+            "imageId"
+          ]
+        }
+      }
+    },
+    "bans": {
+      "$uid": {
+        ".read": true,
+        ".write": false
+      }
+    }
+  }
+}

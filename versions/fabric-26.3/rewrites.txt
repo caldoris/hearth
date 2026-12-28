@@ -1,0 +1,8 @@
+NativeImage\.read\(NativeImage\.Format\.RGBA,\s* => NativeImage.read(
+^(\s*)state\.attackTime = 0\.0F; => $1// (26.3: AvatarRenderState.attackTime no longer exists)
+\bevent\.button\(\) => caldoris.hearth.client.Compat263.button(event)
+\bevent\.key\(\) => caldoris.hearth.client.Compat263.key(event)
+\bevent\.modifiers\(\) => caldoris.hearth.client.Compat263.mods(event)
+
+
+InputConstants\.Type\.KEYSYM => InputConstants.Type.KEYBOARD
