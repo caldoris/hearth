@@ -35,6 +35,11 @@ public final class SkinModelRenderer {
         DOCS.clear();
     }
 
+    public static boolean drawElytra(GuiGraphicsExtractor graphics, byte[] png, boolean slim, byte[] capePng,
+                                     int x0, int y0, int x1, int y1, float bodyRotationDegrees, int lightLevel) {
+        return false;
+    }
+
     public static boolean draw(GuiGraphicsExtractor graphics, byte[] png, boolean slim, int x0, int y0, int x1, int y1,
                                float bodyRotationDegrees, int lightLevel) {
         return draw(graphics, png, slim, null, x0, y0, x1, y1, bodyRotationDegrees, lightLevel);

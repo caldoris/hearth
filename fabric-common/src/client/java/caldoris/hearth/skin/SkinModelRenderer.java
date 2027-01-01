@@ -5,7 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.state.gui.pip.GuiEntityRenderState;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import caldoris.hearth.client.Textures;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Pose;
@@ -56,17 +56,15 @@ public final class SkinModelRenderer {
         }
         try {
             NativeImage image = NativeImage.read(NativeImage.Format.RGBA, new ByteArrayInputStream(toGameReadyPng(png)));
-            DynamicTexture texture = new DynamicTexture(() -> "Hearth skin " + key, image);
             Identifier id = Identifier.fromNamespaceAndPath(NAMESPACE, "skin/" + key);
-            Minecraft.getInstance().getTextureManager().register(id, texture);
+            Textures.register(id, "Hearth skin " + key, image, false);
 
             Identifier capeId = null;
             if (capePng != null) {
                 try {
                     NativeImage capeImage = NativeImage.read(NativeImage.Format.RGBA, new ByteArrayInputStream(capePng));
-                    DynamicTexture capeTexture = new DynamicTexture(() -> "Hearth cape " + key, capeImage);
                     capeId = Identifier.fromNamespaceAndPath(NAMESPACE, "cape/" + key);
-                    Minecraft.getInstance().getTextureManager().register(capeId, capeTexture);
+                    Textures.register(capeId, "Hearth cape " + key, capeImage, false);
                 } catch (IOException | RuntimeException e) {
                     capeId = null;
                     System.err.println("[Hearth] Couldn't load a cape texture for the 3D preview: " + e);
@@ -98,7 +96,7 @@ public final class SkinModelRenderer {
         FAILED.clear();
     }
 
-    private static ClientAsset.Texture asset(Identifier id) {
+    public static ClientAsset.Texture asset(Identifier id) {
         return new ClientAsset.Texture() {
             @Override
             public Identifier texturePath() {
@@ -137,6 +135,33 @@ public final class SkinModelRenderer {
             return true;
         } catch (RuntimeException e) {
             System.err.println("[Hearth] Couldn't draw a 3D skin model: " + e);
+            return false;
+        }
+    }
+
+    public static boolean drawElytra(GuiGraphicsExtractor graphics, byte[] png, boolean slim, byte[] capePng,
+                                     int x0, int y0, int x1, int y1, float bodyRotationDegrees, int lightLevel) {
+        PlayerSkin skin = skinFor(png, slim, capePng);
+        if (skin == null) {
+            return false;
+        }
+        try {
+            PlayerSkin winged = skin.cape() == null ? skin
+                    : new PlayerSkin(skin.body(), skin.cape(), skin.cape(), skin.model(), skin.secure());
+            AvatarRenderState state = buildState(winged, bodyRotationDegrees, lightLevel);
+            state.getClass().getField("chestEquipment").set(state,
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ELYTRA));
+            state.getClass().getField("elytraRotX").setFloat(state, 0.2617994F);
+            state.getClass().getField("elytraRotZ").setFloat(state, -0.2617994F);
+            Quaternionf rotation = new Quaternionf().rotationZ((float) Math.PI);
+            Vector3f translation = new Vector3f(0.0F, MODEL_CENTER_HEIGHT, 0.0F);
+            graphics.enableScissor(x0, y0, x1, y1);
+            GuiEntityRenderState entity = new GuiEntityRenderState(state, translation, rotation, null,
+                    x0, y0, x1, y1, (y1 - y0) * SCALE_PER_BOX_PIXEL, graphics.scissorStack.peek());
+            graphics.guiRenderState.addPicturesInPictureState(entity);
+            graphics.disableScissor();
+            return true;
+        } catch (Exception e) {
             return false;
         }
     }

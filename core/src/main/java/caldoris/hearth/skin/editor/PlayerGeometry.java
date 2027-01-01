@@ -56,6 +56,8 @@ public final class PlayerGeometry {
         private final int h;
         private final int d;
 
+        private int pose;
+
         public Box(Part part, boolean outer, double x0, double y0, double z0, double x1, double y1, double z1, int u, int v, int w, int h, int d) {
             this.part = part;
             this.outer = outer;
@@ -73,6 +75,11 @@ public final class PlayerGeometry {
         }
 
         public Part part() { return part; }
+
+        private Box posed(int kind) {
+            this.pose = kind;
+            return this;
+        }
 
         public boolean outer() { return outer; }
 
@@ -150,7 +157,75 @@ public final class PlayerGeometry {
         return list;
     }
 
+    public static final int SKIN = 0;
+    public static final int CAPE = 1;
+    public static final int ELYTRA = 2;
+    public static final int SHEET = 3;
+    private static final int TURNED = 1;
+    private static final int LEFT_WING = 2;
+    private static final int RIGHT_WING = 3;
+
+    public static List<Box> boxes(boolean slim, int shape) {
+        if (shape == SKIN) {
+            return boxes(slim);
+        }
+        List<Box> list = new ArrayList<>();
+        if (shape == CAPE || shape == SHEET) {
+            list.add(new Box(Part.BODY, false, -5, 8, -3, 5, 24, -2, 0, 0, 10, 16, 1).posed(TURNED));
+        }
+        if (shape == ELYTRA || shape == SHEET) {
+            list.add(new Box(Part.LEFT_ARM, false, -11, -1, -1, 1, 21, 3, 22, 0, 10, 20, 2).posed(LEFT_WING));
+            list.add(new Box(Part.RIGHT_ARM, false, -11, -1, -1, 1, 21, 3, 22, 0, 10, 20, 2).posed(RIGHT_WING));
+        }
+        return list;
+    }
+
+    public static double[] normal(Box b, Face f) {
+        double[] n = normal(f);
+        if (b.pose == TURNED) {
+            return new double[]{-n[0], n[1], -n[2]};
+        }
+        if (b.pose == LEFT_WING || b.pose == RIGHT_WING) {
+            double[] turned = swing(n[0], -n[1], -n[2]);
+            return new double[]{b.pose == LEFT_WING ? turned[0] : -turned[0], -turned[1], -turned[2]};
+        }
+        return n;
+    }
+
+    private static double[] swing(double x, double y, double z) {
+        double angle = Math.toRadians(15);
+        double tiltY = y * Math.cos(angle) - z * Math.sin(angle);
+        double tiltZ = y * Math.sin(angle) + z * Math.cos(angle);
+        return new double[]{x * Math.cos(angle) + tiltY * Math.sin(angle), tiltY * Math.cos(angle) - x * Math.sin(angle), tiltZ};
+    }
+
     public static double[] point(Box b, Face f, double s, double t) {
+        double[] p = flat(b, f, s, t);
+        if (b.pose == TURNED) {
+            return new double[]{b.x0() + b.x1() - p[0], p[1], b.z0() + b.z1() - p[2]};
+        }
+        if (b.pose == LEFT_WING || b.pose == RIGHT_WING) {
+            double[] turned = swing(p[0], p[1], p[2]);
+            double x = 5 + turned[0];
+            return new double[]{b.pose == LEFT_WING ? x : -x, 24 - turned[1], -2 - turned[2]};
+        }
+        return p;
+    }
+
+    private static double[] flat(Box b, Face f, double s, double t) {
+        if (b.pose == LEFT_WING || b.pose == RIGHT_WING) {
+            double x = b.x1() - b.x0();
+            double y = b.y1() - b.y0();
+            double z = b.z1() - b.z0();
+            switch (f) {
+                case BACK: return new double[]{b.x1() - s * x, b.y0() + t * y, b.z1()};
+                case FRONT: return new double[]{b.x0() + s * x, b.y0() + t * y, b.z0()};
+                case RIGHT: return new double[]{b.x0(), b.y0() + t * y, b.z1() - s * z};
+                case LEFT: return new double[]{b.x1(), b.y0() + t * y, b.z0() + s * z};
+                case TOP: return new double[]{b.x0() + s * x, b.y0(), b.z1() - t * z};
+                case BOTTOM: return new double[]{b.x0() + s * x, b.y1(), b.z1() - t * z};
+            }
+        }
         switch (f) {
             case FRONT: return new double[]{b.x0() + s * (b.x1() - b.x0()), b.y1() - t * (b.y1() - b.y0()), b.z1()};
             case BACK: return new double[]{b.x1() - s * (b.x1() - b.x0()), b.y1() - t * (b.y1() - b.y0()), b.z0()};

@@ -713,6 +713,10 @@ public class ChatPanel implements Renderable {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        paint(graphics, mouseX, mouseY, partialTick);
+    }
+
+    public void paint(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         hoverLinkMsg = null;
         hoverLinkSpan = -1;
         for (Hit hit : hits) {

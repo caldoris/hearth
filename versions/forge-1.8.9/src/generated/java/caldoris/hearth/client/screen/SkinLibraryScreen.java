@@ -4,6 +4,11 @@ package caldoris.hearth.client.screen;
 import caldoris.hearth.util.Compat;
 import caldoris.hearth.client.CursorHover;
 import caldoris.hearth.skin.CapeService;
+import caldoris.hearth.identity.PlayerIdentity;
+import caldoris.hearth.cape.Capes;
+import caldoris.hearth.cape.CapeShelf;
+import caldoris.hearth.client.CapeDraw;
+import caldoris.hearth.client.HomeStyle;
 import caldoris.hearth.skin.SkinLibrary;
 import caldoris.hearth.skin.SkinLibrary.LibrarySkin;
 import caldoris.hearth.skin.SkinModelRenderer;
@@ -151,6 +156,9 @@ public class SkinLibraryScreen extends Screen {
             loadLibrary();
         }
         refreshActiveSkin();
+        if (tab == Tab.CAPE && capesStale && !capesLoading) {
+            loadCapes();
+        }
     }
 
     @Override
@@ -376,9 +384,23 @@ public class SkinLibraryScreen extends Screen {
         }
 
         addButton(cx - 72, this.height - 28, 144, "Back", button -> onClose());
-        addButton(8, 8, 56, "Editor", button -> Minecraft.getInstance().setScreenAndShow(new SkinEditorScreen(this)));
+        if (tab == Tab.SKIN) {
+            addButton(8, 8, 74, "Skin Editor", button -> Minecraft.getInstance().setScreenAndShow(new SkinEditorScreen(this)));
+        }
 
         if (tab == Tab.CAPE) {
+            addButton(8, 8, 74, "Cape Editor", button -> Minecraft.getInstance().setScreenAndShow(CapeEditorScreen.open(this)));
+            Button wings = CapeDraw.ELYTRA ? addButton(this.width - 52, 8, 20, "", button -> {
+                elytraView = !elytraView;
+                rebuild();
+            }) : null;
+            Button gear = addButton(this.width - 28, 8, 20, "", button -> Minecraft.getInstance().setScreenAndShow(
+                    new CapeProvidersScreen(this, () -> {
+                        capesStale = true;
+                    })));
+            addRenderableOnly((Renderable) (g, mouseX, mouseY, pt) -> {
+                drawCapeIcons(g, wings, gear, mouseX, mouseY);
+            });
             buildCapeButtons();
             return;
         }
@@ -554,9 +576,12 @@ public class SkinLibraryScreen extends Screen {
         return count() > 0;
     }
 
+    private int capeLoad;
+
     private void loadCapes() {
         capesLoading = true;
         capeLoadError = null;
+        int current = ++capeLoad;
         rebuild();
         Thread thread = new Thread(() -> {
             CapeService.Wardrobe loaded = null;
@@ -568,26 +593,32 @@ public class SkinLibraryScreen extends Screen {
             } catch (RuntimeException e) {
                 error = "Something went wrong loading your capes: " + e;
             }
+            CapeService.Wardrobe base = loaded;
+            if (base != null) {
+                Minecraft.getInstance().execute(() -> {
+                    if (current == capeLoad) {
+                        showCapes(base);
+                    }
+                });
+                loaded = withHearthCapes(base);
+            }
             CapeService.Wardrobe finalLoaded = loaded;
             String finalError = error;
             Minecraft.getInstance().execute(() -> {
+                if (current != capeLoad) {
+                    return;
+                }
                 capesLoading = false;
                 capeLoadError = finalError;
                 if (finalLoaded != null) {
-                    wardrobe = finalLoaded;
-                    capesStale = false;
-                    int active = 0;
-                    for (int i = 0; i < finalLoaded.capes().size(); i++) {
-                        if (finalLoaded.capes().get(i).active()) {
-                            active = i;
+                    CapeService.OwnedCape shown = wardrobe == null || selected < 0 || selected >= wardrobe.capes().size()
+                            ? null : wardrobe.capes().get(selected);
+                    showCapes(finalLoaded);
+                    for (int i = 0; shown != null && i < finalLoaded.capes().size(); i++) {
+                        if (tab == Tab.CAPE && finalLoaded.capes().get(i).id().equals(shown.id()) && !shown.active()) {
+                            selected = i;
+                            scrollPos = i;
                         }
-                    }
-                    savedCapeSelected = active;
-                    if (tab == Tab.CAPE) {
-                        selected = active;
-                        scrollPos = active;
-                        glideTarget = null;
-                        velocity = 0;
                     }
                 }
                 rebuild();
@@ -595,6 +626,85 @@ public class SkinLibraryScreen extends Screen {
         }, "hearth-cape-load");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    private boolean elytraView;
+    private void drawCapeIcons(GuiGraphicsExtractor g, Button wings, Button gear, int mouseX, int mouseY) {
+        int[] icon = wings == null ? null : CapeDraw.elytraIcon();
+        for (int i = 0; icon != null && i < icon.length; i++) {
+            if ((icon[i] >>> 24) < 16) {
+                continue;
+            }
+            int light = (((icon[i] >> 16) & 255) + ((icon[i] >> 8) & 255) + (icon[i] & 255)) / 3;
+            int bright = Math.min(255, 70 + light * 3 / 2);
+            int color = elytraView ? 0xFF000000 | (bright * 170 / 255 << 8) | bright * 170 / 255
+                    : 0xFF000000 | (bright << 16) | (bright << 8) | bright;
+            int px = wings.getX() + 2 + i % 16;
+            int py = wings.getY() + 2 + i / 16;
+            g.fill(px, py, px + 1, py + 1, color);
+        }
+        for (int row = 0; row < SocialScreen.GEAR_ART.length; row++) {
+            for (int col = 0; col < SocialScreen.GEAR_ART[row].length(); col++) {
+                char mark = SocialScreen.GEAR_ART[row].charAt(col);
+                if (mark != '.') {
+                    g.fill(gear.getX() + 4 + col, gear.getY() + 3 + row, gear.getX() + 5 + col, gear.getY() + 4 + row,
+                            mark == 'W' ? 0xFFA8A8A8 : 0xFF3F3F3F);
+                }
+            }
+        }
+        if (mouseY >= 8 && mouseY < 28 && mouseX >= (wings == null ? gear : wings).getX() && mouseX < gear.getX() + 20) {
+            boolean overGear = mouseX >= gear.getX();
+            HomeStyle.tip(g, this.font, overGear ? "Cape providers" : "Elytra view",
+                    overGear ? "Choose whose capes you see." : "Shows your capes as elytras.", mouseX, mouseY, this.width, this.height);
+        }
+    }
+
+    private static CapeService.Wardrobe withHearthCapes(CapeService.Wardrobe wardrobe) {
+        byte[] own = Capes.own();
+        List<CapeService.OwnedCape> capes = new ArrayList<>();
+        for (CapeService.OwnedCape cape : wardrobe.capes()) {
+            capes.add(new CapeService.OwnedCape(cape.id(), cape.name(), own == null && cape.active(), cape.png()));
+        }
+        boolean listed = false;
+        try {
+            for (CapeShelf.Saved saved : CapeShelf.list()) {
+                boolean worn = !listed && java.util.Arrays.equals(own, saved.png);
+                listed |= worn;
+                capes.add(new CapeService.OwnedCape("library:" + saved.id, saved.name + " - Hearth", worn, saved.png));
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            System.err.println("[Hearth] Couldn't load the cape library: " + e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (own != null && !listed) {
+            capes.add(new CapeService.OwnedCape("hearth", "My cape - Hearth", true, own));
+        }
+        for (java.util.Map.Entry<String, byte[]> found
+                : Capes.found(PlayerIdentity.localUuid(), PlayerIdentity.localUsername()).entrySet()) {
+            capes.add(new CapeService.OwnedCape("provider:" + found.getKey(), "Cape - " + found.getKey(), false, found.getValue()));
+        }
+        return new CapeService.Wardrobe(wardrobe.skinPng(), wardrobe.slim(), capes);
+    }
+
+    private void showCapes(CapeService.Wardrobe loaded) {
+        capesLoading = false;
+        wardrobe = loaded;
+        capesStale = false;
+        int active = 0;
+        for (int i = 0; i < loaded.capes().size(); i++) {
+            if (loaded.capes().get(i).active()) {
+                active = i;
+            }
+        }
+        savedCapeSelected = active;
+        if (tab == Tab.CAPE) {
+            selected = active;
+            scrollPos = active;
+            glideTarget = null;
+            velocity = 0;
+        }
+        rebuild();
     }
 
     private void buildCapeButtons() {
@@ -608,7 +718,14 @@ public class SkinLibraryScreen extends Screen {
         }
         CapeService.OwnedCape current = wardrobe.capes().get(Math.max(0, Math.min(selected, wardrobe.capes().size() - 1)));
         Button apply = addButton(cx - 36, belowModelsY(), 72, "Apply", button -> applyCape());
-        apply.active = !busy && !current.active();
+        apply.active = !busy && !current.active() && !current.id().startsWith("provider:");
+        if (current.id().startsWith("library:") || current.id().equals("hearth")) {
+            String plain = current.name().substring(0, Math.max(0, current.name().length() - " - Hearth".length()));
+            addButton(cx + 40, belowModelsY(), 44, "Edit", button -> Minecraft.getInstance().setScreenAndShow(
+                    new CapeEditDialog(this, current.id(), plain, current.png(), () -> {
+                        capesStale = true;
+                    })));
+        }
     }
 
     private void applyCape() {
@@ -623,15 +740,22 @@ public class SkinLibraryScreen extends Screen {
         Thread thread = new Thread(() -> {
             String error = null;
             try {
-                if (cape.id().isEmpty()) {
+                if (cape.id().startsWith("library:")) {
+                    Capes.publish(PlayerIdentity.localUuid(), cape.png());
+                } else if (cape.id().isEmpty()) {
                     CapeService.hide();
                 } else {
                     CapeService.apply(cape.id());
                 }
+                if (!cape.id().startsWith("library:") && Capes.own() != null) {
+                    Capes.publish(PlayerIdentity.localUuid(), null);
+                }
             } catch (CapeService.CapeException e) {
                 error = e.getMessage();
-            } catch (RuntimeException e) {
+            } catch (java.io.IOException | RuntimeException e) {
                 error = "Something went wrong: " + e;
+            } catch (InterruptedException e) {
+                error = "Stopped.";
             }
             String finalError = error;
             Minecraft.getInstance().execute(() -> {
@@ -672,7 +796,13 @@ public class SkinLibraryScreen extends Screen {
         if (capes.size() <= 1) {
             int[] box = slotBox(0.0F);
             float sway = 14.0F * (float) Math.sin(System.nanoTime() / 900_000_000.0);
-            SkinModelRenderer.draw(graphics, wardrobe.skinPng(), wardrobe.slim(), box[0], box[1], box[2], box[3], sway, 15);
+            if (!elytraView) {
+                SkinModelRenderer.draw(graphics, wardrobe.skinPng(), wardrobe.slim(), box[0], box[1], box[2], box[3], sway, 15);
+            } else if (!SkinModelRenderer.drawElytra(graphics, wardrobe.skinPng(), wardrobe.slim(), null, box[0], box[1], box[2],
+                    box[3], sway, 15)) {
+                CapeDraw.draw(graphics, wardrobe.skinPng(), null, true, wardrobe.slim(), Math.toRadians(sway), box[0], box[1],
+                        box[2] - box[0], box[3] - box[1]);
+            }
             centered(graphics, "You don't own any capes", box[1] - 14, GRAY);
             return;
         }
@@ -692,6 +822,14 @@ public class SkinLibraryScreen extends Screen {
                 continue;
             }
             float sway = 14.0F * (float) Math.sin(System.nanoTime() / 900_000_000.0) * Math.max(0.0F, 1.0F - Math.abs(offset));
+            if (elytraView) {
+                if (!SkinModelRenderer.drawElytra(graphics, wardrobe.skinPng(), wardrobe.slim(), capes.get(index).png(),
+                        box[0], box[1], box[2], box[3], sway, lightFor(offset))) {
+                    CapeDraw.draw(graphics, wardrobe.skinPng(), capes.get(index).png(), true, wardrobe.slim(),
+                            Math.toRadians(sway), box[0], box[1], box[2] - box[0], box[3] - box[1]);
+                }
+                continue;
+            }
             boolean drawn = SkinModelRenderer.draw(graphics, wardrobe.skinPng(), wardrobe.slim(), capes.get(index).png(),
                     box[0], box[1], box[2], box[3], sway, lightFor(offset));
             if (!drawn) {

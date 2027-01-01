@@ -60,6 +60,10 @@ public class PlayerHeadIcon implements Renderable {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        paint(graphics, mouseX, mouseY, partialTick);
+    }
+
+    public void paint(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fill(x, y, x + SIZE, y + SIZE, 0xFF555555);
         tryDrawRealHead(graphics);
 

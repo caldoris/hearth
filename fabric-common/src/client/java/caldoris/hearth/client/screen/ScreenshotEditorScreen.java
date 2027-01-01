@@ -35,6 +35,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.function.Consumer;
 
 public class ScreenshotEditorScreen extends Screen {
@@ -241,8 +243,49 @@ public class ScreenshotEditorScreen extends Screen {
     }
 
     private Button button(int x, int y, int w, int h, String label, Runnable action) {
-        return addOurWidget(Button.builder(Component.literal(label), b -> action.run()).bounds(x, y, w, h).build());
+        Button made = addOurWidget(Button.builder(Component.literal(label), b -> action.run()).bounds(x, y, w, h).build());
+        hintButtons.add(new Object[]{made, label});
+        return made;
     }
+
+    private static final Map<String, String> TIP_TEXT = new HashMap<>();
+
+    static {
+        TIP_TEXT.put("Pen", "Draws freehand lines with your color.");
+        TIP_TEXT.put("Erase", "Rubs out the drawings you drag over.");
+        TIP_TEXT.put("Fill", "Colors a whole patch of matching pixels at once.");
+        TIP_TEXT.put("Pick", "Takes the color of the spot you click.");
+        TIP_TEXT.put("Line", "Drag to draw a straight line.");
+        TIP_TEXT.put("Box", "Drag to draw a rectangle.");
+        TIP_TEXT.put("Circle", "Drag to draw a circle or oval.");
+        TIP_TEXT.put("Text", "Click the picture, then type. \nPress Enter to finish.");
+        TIP_TEXT.put("Select", "Click or drag around drawings to pick them. \nDrag to move. Ctrl or Lock adds more.");
+        TIP_TEXT.put("Crop", "Drag the part you want to keep, then Apply Crop.");
+        TIP_TEXT.put("Undo", "Takes back your last change.");
+        TIP_TEXT.put("Redo", "Puts back what you undid.");
+        TIP_TEXT.put("Fine tune", "Sliders for exact HSV and RGB values.");
+        TIP_TEXT.put("Hide fine tune", "Closes the sliders.");
+        TIP_TEXT.put("Copy", "Copies the selected drawings. (Ctrl+C)");
+        TIP_TEXT.put("Cut", "Copies the selection, then removes it. (Ctrl+X)");
+        TIP_TEXT.put("Paste", "Click the picture to place your copy. (Ctrl+V) \nShift+click places more.");
+        TIP_TEXT.put("Cancel", "Stops pasting.");
+        TIP_TEXT.put("Lock", "Every click adds to your selection, like holding Ctrl.");
+        TIP_TEXT.put("Apply Crop", "Trims the picture to the area you marked.");
+        TIP_TEXT.put("Reset Crop", "Brings back the whole picture.");
+        TIP_TEXT.put("Delete", "Removes the selected drawings.");
+        TIP_TEXT.put("Hue", "Shifts the color around the color wheel. \nShift for bigger steps, Ctrl for the biggest.");
+        TIP_TEXT.put("Sat", "Makes the color stronger or grayer. \nShift for bigger steps, Ctrl for the biggest.");
+        TIP_TEXT.put("Brt", "Makes the color lighter or darker. \nShift for bigger steps, Ctrl for the biggest.");
+        TIP_TEXT.put("File...", "Open, save and share pictures.");
+        TIP_TEXT.put("Controls", "Changes the keyboard shortcuts.");
+        TIP_TEXT.put("Settings", "Turns editor options on or off.");
+        TIP_TEXT.put("Send", "Sends this picture to a friend or chat.");
+        TIP_TEXT.put("Back", "Leaves the editor.");
+        TIP_TEXT.put("Save", "Saves this picture to your screenshots.");
+        TIP_TEXT.put("Get file", "Saves this skin or cape file to your computer.");
+    }
+
+    private final List<Object[]> hintButtons = new ArrayList<>();
 
     private Button iconButton(int x, int y, int w, int h, String icon, String tip, Runnable action) {
         Button b = addOurWidget(Button.builder(Component.literal(""), btn -> action.run()).bounds(x, y, w, h).build());
@@ -266,6 +309,7 @@ public class ScreenshotEditorScreen extends Screen {
         this.setFocused(null);
         modalWidgets.clear();
         iconButtons.clear();
+        hintButtons.clear();
         hexBox = null;
         nameBox = null;
 
@@ -275,7 +319,7 @@ public class ScreenshotEditorScreen extends Screen {
             areaW = Math.max(60, this.width - 8);
             areaH = Math.max(60, this.height - areaY - 4);
             boolean skin = caldoris.hearth.social.ImageService.isSkin(ChatImages.read(chatImageId));
-            Button save = button(4, 3, 44, 18, skin ? "Get skin" : "Save", skin ? this::downloadSkin : this::saveChatPicture);
+            Button save = button(4, 3, 44, 18, skin ? "Get file" : "Save", skin ? this::downloadSkin : this::saveChatPicture);
             Button copy = button(52, 3, 44, 18, "Copy", this::copyChatPicture);
             button(100, 3, 40, 18, "Back", this::onClose);
             save.active = image != null;
@@ -380,7 +424,9 @@ public class ScreenshotEditorScreen extends Screen {
             fineOpen = !fineOpen;
             rebuild();
         });
-        ((ScreenAccessor) (Object) this).invokeAddRenderableOnly((Renderable) (g, mx, my, pt) -> PixelIcons.draw(g, fine, arrow));
+        ((ScreenAccessor) (Object) this).invokeAddRenderableOnly((Renderable) (g, mx, my, pt) -> {
+            PixelIcons.draw(g, fine, arrow);
+        });
         if (fineOpen) {
             for (int i = 0; i < 6; i++) {
                 int index = i;
@@ -400,8 +446,9 @@ public class ScreenshotEditorScreen extends Screen {
         });
         ((ScreenAccessor) (Object) this).invokeAddRenderableOnly(caldoris.hearth.client.HomeStyle.field(sizeBox));
         addOurWidget(sizeBox);
-        ((ScreenAccessor) (Object) this).invokeAddRenderableOnly((Renderable) (g, mx, my, pt) ->
-                g.text(this.font, "Size", rx, paletteTop() + 3 * 14 + 8, GRAY, false));
+        ((ScreenAccessor) (Object) this).invokeAddRenderableOnly((Renderable) (g, mx, my, pt) -> {
+            g.text(this.font, "Size", rx, paletteTop() + 3 * 14 + 8, GRAY, false);
+        });
         int satY = 26 + 2 * RING_OUT + 22;
         String[] names = {"Hue", "Sat", "Brt"};
         for (int i = 0; i < 3; i++) {
@@ -1257,7 +1304,16 @@ public class ScreenshotEditorScreen extends Screen {
         for (Object[] entry : iconButtons) {
             Button b = (Button) entry[0];
             if (modalWidgets.isEmpty() && mx >= b.getX() && mx < b.getX() + b.getWidth() && my >= b.getY() && my < b.getY() + b.getHeight()) {
-                caldoris.hearth.client.HomeStyle.tip(g, this.font, (String) entry[2], null, mx, my, this.width, this.height);
+                caldoris.hearth.client.HomeStyle.tip(g, this.font, (String) entry[2], TIP_TEXT.get((String) entry[2]), mx, my, this.width, this.height);
+            }
+        }
+        for (Object[] entry : hintButtons) {
+            Button b = (Button) entry[0];
+            String label = (String) entry[1];
+            String key = label.startsWith("Lock:") ? "Lock" : label.endsWith("+") || label.endsWith("-") ? label.substring(0, label.length() - 1) : label;
+            if (modalWidgets.isEmpty() && TIP_TEXT.containsKey(key) && mx >= b.getX() && mx < b.getX() + b.getWidth()
+                    && my >= b.getY() && my < b.getY() + b.getHeight()) {
+                caldoris.hearth.client.HomeStyle.tip(g, this.font, label, TIP_TEXT.get(key), mx, my, this.width, this.height);
             }
         }
     }
@@ -2137,7 +2193,7 @@ public class ScreenshotEditorScreen extends Screen {
             String result;
             int color = GREEN;
             try {
-                String chosen = caldoris.hearth.util.FilePicker.save("Save skin", "skin.png");
+                String chosen = caldoris.hearth.util.FilePicker.save("Save file", "hearth.png");
                 if (chosen == null) {
                     result = "";
                 } else {

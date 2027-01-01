@@ -59,6 +59,7 @@ public final class MenuHooks {
         caldoris.hearth.client.GuiCursor.tick();
         hosting.tick(mc);
         caldoris.hearth.client.ScreenshotWatcher.tick();
+        caldoris.hearth.client.CapeHook.tick();
         if (OPEN.isPressed() && mc.currentScreen == null) {
             openRequested = true;
         }

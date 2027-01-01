@@ -799,7 +799,7 @@ public class SocialScreen extends Screen {
             "affgfhfhc",
             ".ccccccc."};
     private static final Map<Character, Integer> STEVE_PALETTE = palette('a', 0xFF3C3C3C, 'b', 0xFF868686, 'c', 0xFF323232, 'd', 0xFF959595, 'e', 0xFF787878, 'f', 0xFFA8A8A8, 'g', 0xFF9D9D9D, 'h', 0xFFB0B0B0);
-    private static final String[] GEAR_ART = {
+    static final String[] GEAR_ART = {
             "..WWW........",
             "WWWsWWWWWWWW.",
             ".sWWWssssssss",
@@ -1219,7 +1219,7 @@ public class SocialScreen extends Screen {
             if (hovered || selected) {
                 fillRounded(g, row.x(), row.y(), row.w(), row.h(), selected && !hovered ? 0x33FFFFFF : 0x44FFFFFF);
             }
-            head.extractRenderState(g, mx, my, 0f);
+            head.paint(g, mx, my, 0f);
             int textRight = hovered ? (closable ? closeX : gearX) - 2 : x + w - 4;
             boolean muted = context != PersonContext.PARTY && context != PersonContext.GROUP && SocialService.get().isMuted("D:" + uuid);
             if (unread > 0 && !hovered) {
@@ -1332,7 +1332,7 @@ public class SocialScreen extends Screen {
         PlayerHeadIcon head = new PlayerHeadIcon(8, barTop + 10, me, name, presence, false, true);
         Rect identity = new Rect(4, barTop + 4, sidebarW() - 4 - 3 * 24 - 8, barH() - 8);
         frontPainters.add((g, mx, my) -> {
-            head.extractRenderState(g, mx, my, 0f);
+            head.paint(g, mx, my, 0f);
             g.text(this.font, fit(name, identity.w() - 30), 30, barTop + 8, 0xFFFFFFFF, true);
             g.text(this.font, presence.display(), 30, barTop + 19, 0xFFA3A6AA, false);
         });
@@ -1539,7 +1539,7 @@ public class SocialScreen extends Screen {
         };
         frontPainters.add((g, mx, my) -> {
             fillRounded(g, x, y, w, 26, row.has(mx, my) ? 0x44FFFFFF : 0x22FFFFFF);
-            head.extractRenderState(g, mx, my, 0f);
+            head.paint(g, mx, my, 0f);
             String shownName = fit(friend.username(), w - 170);
             g.text(this.font, shownName, x + 30, y + 9, presence == Presence.OFFLINE ? 0xFFB5B8BC : 0xFFFFFFFF, true);
             SocialService.PresenceNote note = SocialService.get().presenceNote(friend);
@@ -3654,7 +3654,7 @@ public class SocialScreen extends Screen {
         int buttonY = this.height - 8 - ROW_HEIGHT;
         String send = chatPanel.isEditing() ? "Save" : "Send";
         staticPainters.add((g, mx, my) -> {
-            chatPanel.extractRenderState(g, -1000, -1000, 0.0F);
+            chatPanel.paint(g, -1000, -1000, 0.0F);
             frozenButton(g, x + chatPanel.inputWidth() + 4, buttonY, ChatPanel.PLUS_WIDTH, "+");
             frozenButton(g, x + w - ChatPanel.SEND_WIDTH, buttonY, ChatPanel.SEND_WIDTH, send);
         });
@@ -3728,8 +3728,9 @@ public class SocialScreen extends Screen {
             chatPanel.submit();
             chatPanel.setFocused(true);
         });
-        ((ScreenAccessor) (Object) this).invokeAddRenderableOnly((Renderable) (graphics, mouseX, mouseY, partialTick) ->
-                chatPanel.drawPinsOverlay(graphics, mouseX, mouseY, this.width, this.height));
+        ((ScreenAccessor) (Object) this).invokeAddRenderableOnly((Renderable) (graphics, mouseX, mouseY, partialTick) -> {
+            chatPanel.drawPinsOverlay(graphics, mouseX, mouseY, this.width, this.height);
+        });
     }
 
     private final ChatPanel.Actions chatActions = new ChatPanel.Actions() {

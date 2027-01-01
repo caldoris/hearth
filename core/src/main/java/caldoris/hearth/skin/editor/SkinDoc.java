@@ -10,12 +10,86 @@ public final class SkinDoc {
     public final int[] pixels = new int[64 * 64];
     public int[] capePixels;
     public boolean slim;
+    public int shape;
     public String name;
     public String libraryId;
 
     public SkinDoc(String name, boolean slim) {
         this.name = name;
         this.slim = slim;
+    }
+
+    public java.util.List<PlayerGeometry.Box> boxes() {
+        return PlayerGeometry.boxes(slim, shape);
+    }
+
+    private static boolean[] capeArea;
+
+    public static boolean onCape(int x, int y) {
+        if (capeArea == null) {
+            boolean[] area = new boolean[4096];
+            for (PlayerGeometry.Box box : PlayerGeometry.boxes(false, PlayerGeometry.SHEET)) {
+                for (PlayerGeometry.Face face : PlayerGeometry.Face.values()) {
+                    int[] r = box.rect(face);
+                    for (int row = r[1]; row < r[1] + r[3]; row++) {
+                        for (int column = r[0]; column < r[0] + r[2]; column++) {
+                            area[row * 64 + column] = true;
+                        }
+                    }
+                }
+            }
+            capeArea = area;
+        }
+        return capeArea[y * 64 + x];
+    }
+
+    public void clean() {
+        for (int i = 0; i < 4096; i++) {
+            if (!onCape(i % 64, i / 64)) {
+                pixels[i] = 0;
+            }
+        }
+    }
+
+    public static SkinDoc cape(byte[] png, String name) throws IOException {
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(png));
+        if (image == null) {
+            throw new IOException("That isn't a cape picture.");
+        }
+        SkinDoc doc = new SkinDoc(name, false);
+        doc.shape = PlayerGeometry.CAPE;
+        for (int y = 0; y < 32; y++) {
+            for (int x = 0; x < 64; x++) {
+                doc.pixels[y * 64 + x] = image.getRGB(x * image.getWidth() / 64, y * image.getWidth() / 64);
+            }
+        }
+        doc.clean();
+        return doc;
+    }
+
+    public static SkinDoc blankCape(String name) {
+        SkinDoc doc = new SkinDoc(name, false);
+        doc.shape = PlayerGeometry.CAPE;
+        for (PlayerGeometry.Box box : PlayerGeometry.boxes(false, PlayerGeometry.SHEET)) {
+            for (PlayerGeometry.Face face : PlayerGeometry.Face.values()) {
+                int[] r = box.rect(face);
+                for (int y = 0; y < r[3]; y++) {
+                    for (int x = 0; x < r[2]; x++) {
+                        boolean edge = x == 0 || y == 0 || x == r[2] - 1 || y == r[3] - 1;
+                        doc.pixels[(r[1] + y) * 64 + r[0] + x] = edge ? 0xFFA39EA4 : 0xFF979198;
+                    }
+                }
+            }
+        }
+        return doc;
+    }
+
+    public byte[] capePng() throws IOException {
+        BufferedImage image = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 64, 32, pixels, 0, 64);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", out);
+        return out.toByteArray();
     }
 
     public static SkinDoc fromPng(byte[] png, String name, boolean slim) throws IOException {

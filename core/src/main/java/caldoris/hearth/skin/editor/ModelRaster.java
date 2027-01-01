@@ -120,8 +120,8 @@ public final class ModelRaster {
         Arrays.fill(depthHit, -1e9f);
         for (int d = 0; d < docs.size(); d++) {
             SkinDoc doc = docs.get(d);
-            List<Box> boxes = PlayerGeometry.boxes(doc.slim);
-            double offset = offsetX(d, docs.size());
+            List<Box> boxes = doc.boxes();
+            double offset = doc.shape == PlayerGeometry.SKIN ? offsetX(d, docs.size()) : -offsetX(d, docs.size());
             for (int b = 0; b < boxes.size(); b++) {
                 Box box = boxes.get(b);
                 if (!view.partVisible[box.part().ordinal()]) {
@@ -143,6 +143,9 @@ public final class ModelRaster {
             }
         }
         for (int i = 0; i < emptyCell.length; i++) {
+            if (hit[i] == -1) {
+                hit[i] = emptyCell[i];
+            }
             if (emptyDepth[i] <= depthColor[i]) {
                 emptyCell[i] = -1;
             }
@@ -240,8 +243,8 @@ public final class ModelRaster {
     private static final Box CAPE_BOX = new Box(PlayerGeometry.Part.BODY, false, -5, 8, -3, 5, 24, -2, 0, 0, 10, 16, 1);
 
     private void rasterFace(SkinDoc doc, int d, Box box, int b, Face face, double offset, View view, BitSet selection) {
-        double[] normal = rotateNormal(view, PlayerGeometry.normal(face));
-        if (normal[2] <= 0.0001) {
+        double[] normal = rotateNormal(view, PlayerGeometry.normal(box, face));
+        if (doc.shape == PlayerGeometry.SKIN ? normal[2] <= 0.0001 : Math.abs(normal[2]) <= 0.0001) {
             return;
         }
         double[] o = project(view, PlayerGeometry.point(box, face, 0, 0), offset);
@@ -262,7 +265,8 @@ public final class ModelRaster {
         int y0 = Math.max(0, (int) Math.floor(minY));
         int y1 = Math.min(height - 1, (int) Math.ceil(maxY));
         int[] rect = box.rect(face);
-        double light = 0.55 + 0.45 * Math.max(0, (normal[0] * -0.35 + normal[1] * 0.75 + normal[2] * 0.55) / 1.0);
+        double facing = normal[2] < 0 ? -1 : 1;
+        double light = 0.55 + 0.45 * Math.max(0, facing * (normal[0] * -0.35 + normal[1] * 0.75 + normal[2] * 0.55));
         int faceCode = face.ordinal();
         for (int py = y0; py <= y1; py++) {
             for (int px = x0; px <= x1; px++) {
@@ -278,7 +282,7 @@ public final class ModelRaster {
                 int fy = (int) (t * rect[3]);
                 int pixel = (rect[1] + fy) * 64 + rect[0] + fx;
                 int i = py * width + px;
-                if (depth > depthHit[i]) {
+                if (depth > depthHit[i] && (doc.shape == PlayerGeometry.SKIN || (doc.pixels[pixel] >>> 24) >= 8)) {
                     depthHit[i] = depth;
                     hit[i] = code(d, b, faceCode, pixel);
                 }

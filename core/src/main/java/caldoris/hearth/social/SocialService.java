@@ -477,6 +477,22 @@ public class SocialService {
         return out;
     }
 
+    public void putCape(String base64) throws java.io.IOException, InterruptedException {
+        backend.putCape(base64);
+    }
+
+    public String getCape(UUID uuid) throws java.io.IOException, InterruptedException {
+        return backend.getCape(uuid);
+    }
+
+    public String capeLibrary() throws java.io.IOException, InterruptedException {
+        return backend.capeLibrary();
+    }
+
+    public void putLibraryCape(String id, String json) throws java.io.IOException, InterruptedException {
+        backend.putLibraryCape(id, json);
+    }
+
     public static SocialService get() {
         return INSTANCE;
     }

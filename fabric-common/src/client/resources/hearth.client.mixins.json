@@ -6,7 +6,9 @@
     "TitleScreenMixin",
     "PauseScreenMixin",
     "ChatScreenMixin",
-    "ScreenAccessor"
+    "ScreenAccessor",
+    "PlayerInfoMixin",
+    "CapeLayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

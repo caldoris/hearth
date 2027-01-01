@@ -4,6 +4,8 @@ package caldoris.hearth.client.screen;
 import caldoris.hearth.util.Compat;
 import caldoris.hearth.client.CursorHover;
 import caldoris.hearth.client.GuiImages;
+import caldoris.hearth.skin.SkinModelRenderer;
+import caldoris.hearth.client.CapeDraw;
 import caldoris.hearth.skin.CapeService;
 import caldoris.hearth.skin.SkinLibrary;
 import caldoris.hearth.skin.SkinUploader;
@@ -207,6 +209,13 @@ public class SkinEditorScreen extends Screen {
 
     private final Screen parent;
     private final EditorSettings cfg = EditorSettings.get();
+    private final boolean capes;
+    private boolean elytra;
+    private byte[] playerSkin;
+    private boolean playerSlim;
+    private byte[] wornPng;
+    private int wornStamp;
+    private Area previewArea;
     private final List<SkinDoc> docs = new ArrayList<>();
     private int active = 0;
     private boolean loadingFirst = true;
@@ -333,9 +342,87 @@ public class SkinEditorScreen extends Screen {
     private Thread shutdownHook;
 
     public SkinEditorScreen(Screen parent) {
-        super(Component.literal("Skin Editor"));
+        this(parent, false);
+    }
+
+    SkinEditorScreen(Screen parent, boolean capes) {
+        super(Component.literal(capes ? "Cape Editor" : "Skin Editor"));
         this.parent = parent;
+        this.capes = capes;
+        if (capes) {
+            view.yaw = 180;
+            loadPlayer();
+        }
         loadColor(cfg.currentColor);
+    }
+
+    private boolean fileView() {
+        return capes ? cfg.capeFileView : cfg.fileView;
+    }
+
+    private void setFileView(boolean on) {
+        if (capes) {
+            cfg.capeFileView = on;
+        } else {
+            cfg.fileView = on;
+        }
+    }
+
+    private int sheetRows() {
+        return capes ? 32 : 64;
+    }
+
+    private String noun() {
+        return capes ? "cape" : "skin";
+    }
+
+    private void shapeDocs() {
+        if (capes) {
+            int shape = fileView() ? PlayerGeometry.SHEET : elytra ? PlayerGeometry.ELYTRA : PlayerGeometry.CAPE;
+            for (SkinDoc doc : docs) {
+                doc.shape = shape;
+            }
+        }
+    }
+
+    private void loadPlayer() {
+        Thread thread = new Thread(() -> {
+            try {
+                CapeService.CurrentSkin current = CapeService.currentSkin();
+                if (current != null) {
+                    Minecraft.getInstance().execute(() -> {
+                        playerSkin = current.png();
+                        playerSlim = current.slim();
+                    });
+                }
+            } catch (Exception e) {
+                System.err.println("[Hearth] Couldn't load your skin for the cape preview: " + e);
+            }
+        }, "hearth-cape-preview");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private SkinDoc startingCape() {
+        byte[] draft = caldoris.hearth.cape.Capes.draft();
+        if (draft != null) {
+            try {
+                return SkinDoc.cape(draft, "My cape");
+            } catch (IOException e) {
+                System.err.println("[Hearth] Couldn't open your cape: " + e);
+            }
+        }
+        return SkinDoc.blankCape("New Cape");
+    }
+
+    void addCape(byte[] png, String name) {
+        try {
+            modal = Modal.NONE;
+            addDoc(SkinDoc.cape(png, name));
+            say("Opened " + name + ".", GREEN);
+        } catch (IOException e) {
+            say("Couldn't open that cape: " + e.getMessage(), RED);
+        }
     }
 
     private int workspaceHash() {
@@ -349,17 +436,20 @@ public class SkinEditorScreen extends Screen {
     @Override
     protected void init() {
         if (shutdownHook == null) {
-            shutdownHook = new Thread(() -> EditorWorkspace.save(new ArrayList<>(docs), active), "hearth-editor-exit-save");
+            shutdownHook = new Thread(() -> EditorWorkspace.save(new ArrayList<>(docs), active, capes), "hearth-editor-exit-save");
             try {
                 Runtime.getRuntime().addShutdownHook(shutdownHook);
             } catch (IllegalStateException ignored) {
             }
         }
         if (docs.isEmpty() && loadingFirst) {
-            EditorWorkspace.Loaded saved = EditorWorkspace.load();
+            EditorWorkspace.Loaded saved = EditorWorkspace.load(capes);
             if (saved != null) {
                 docs.addAll(saved.docs());
                 active = saved.active();
+                loadingFirst = false;
+            } else if (capes) {
+                docs.add(startingCape());
                 loadingFirst = false;
             } else {
                 Thread thread = new Thread(() -> {
@@ -574,6 +664,13 @@ public class SkinEditorScreen extends Screen {
         vpY = 26;
         vpW = Math.max(60, this.width - vpX - RIGHT_W - 8);
         vpH = Math.max(60, this.height - vpY - 4);
+        if (capes) {
+            docs.forEach(SkinDoc::clean);
+        }
+        shapeDocs();
+        int row = capes ? 14 : ROW;
+        int pitch = capes ? 15 : PITCH;
+        int gap = capes ? 4 : 6;
 
         int x = 4;
         button(x, 3, 44, 18, "File...", () -> openModal(Modal.FILE));
@@ -597,57 +694,65 @@ public class SkinEditorScreen extends Screen {
         }
         for (Object[] t : tools) {
             Tool tl = (Tool) t[1];
-            Button b = iconButton(4, y, LEFT_W, ROW, (String) t[0], () -> chooseTool(tl));
+            Button b = iconButton(4, y, LEFT_W, row, (String) t[0], () -> chooseTool(tl));
             b.active = tool != tl;
-            y += PITCH;
+            y += pitch;
         }
-        y += 6;
-        Button undoB = iconButton(4, y, LEFT_W / 2 - 1, ROW, "Undo", this::undo);
+        y += gap;
+        Button undoB = iconButton(4, y, LEFT_W / 2 - 1, row, "Undo", this::undo);
         undoB.active = !undo.isEmpty();
-        Button redoB = iconButton(4 + LEFT_W / 2 + 1, y, LEFT_W / 2 - 1, ROW, "Redo", this::redo);
+        Button redoB = iconButton(4 + LEFT_W / 2 + 1, y, LEFT_W / 2 - 1, row, "Redo", this::redo);
         redoB.active = !redo.isEmpty();
         final int iconsUpTo = iconButtons.size();
-        addRenderableOnly((Renderable) (g, mx, my, pt) -> drawButtonIcons(g, 0, iconsUpTo));
-        y += PITCH + 6;
+        addRenderableOnly((Renderable) (g, mx, my, pt) -> {
+            drawButtonIcons(g, 0, iconsUpTo);
+        });
+        y += pitch + gap;
         if (cfg.allowSelection) {
-            hint(button(4, y, LEFT_W, ROW, "Copy", this::copySelection), "Copy (Ctrl+C)",
+            hint(button(4, y, LEFT_W, row, "Copy", this::copySelection), "Copy (Ctrl+C)",
                     "Double-click with Select to grab a whole head, arm or leg first.").active = hasSelection();
-            y += PITCH;
-            hint(button(4, y, LEFT_W, ROW, "Cut", this::cutSelection), "Cut (Ctrl+X)",
+            y += pitch;
+            hint(button(4, y, LEFT_W, row, "Cut", this::cutSelection), "Cut (Ctrl+X)",
                     "Copies the selection, then erases it.").active = hasSelection();
-            y += PITCH;
-            hint(button(4, y, LEFT_W, ROW, pasteMode ? "Cancel" : "Paste", this::startPaste), "Paste (Ctrl+V)",
+            y += pitch;
+            hint(button(4, y, LEFT_W, row, pasteMode ? "Cancel" : "Paste", this::startPaste), "Paste (Ctrl+V)",
                     "Move over a skin to preview, then click. Shift+click pastes again. Several faces go back to the same spots they came from.")
                     .active = clipboard != null;
-            y += PITCH;
-            y += 6;
-            hint(button(4, y, LEFT_W, ROW, "Lock: " + (selectLock ? "On" : "Off"), () -> {
+            y += pitch;
+            y += gap;
+            hint(button(4, y, LEFT_W, row, "Lock: " + (selectLock ? "On" : "Off"), () -> {
                 selectLock = !selectLock;
                 rebuild();
             }), "Selection lock", "Every click and drag adds to your selection, like holding Ctrl. Click a selected pixel to take it out. Esc clears.");
-            y += PITCH;
-            hint(button(4, y, LEFT_W, ROW, "Cover: " + (cfg.pasteClears ? "On" : "Off"), () -> {
+            y += pitch;
+            hint(button(4, y, LEFT_W, row, "Cover: " + (cfg.pasteClears ? "On" : "Off"), () -> {
                 cfg.pasteClears = !cfg.pasteClears;
                 settingsDirty = true;
                 dirty = true;
                 rebuild();
             }), "Cover with see-through", "On: see-through pixels you copied also clear whatever they land on. Off: only colored pixels are pasted.");
-            y += PITCH;
+            y += pitch;
         }
-        if (cfg.allowMirror) {
-            hint(button(4, y, LEFT_W, ROW, "Mirror: " + (mirror ? "On" : "Off"), () -> {
+        if (cfg.allowMirror && !capes) {
+            hint(button(4, y, LEFT_W, row, "Mirror: " + (mirror ? "On" : "Off"), () -> {
                 mirror = !mirror;
                 rebuild();
             }), "Mirror", "Whatever you paint on one side is painted on the other side too.");
-            y += PITCH;
+            y += pitch;
         }
         SkinDoc current = doc();
-        if (current != null) {
-            hint(button(4, y, LEFT_W, ROW, "Arms: " + (current.slim ? "Slim" : "Classic"), () -> {
+        if (current != null && !capes) {
+            hint(button(4, y, LEFT_W, row, "Arms: " + (current.slim ? "Slim" : "Classic"), () -> {
                 current.slim = !current.slim;
                 dirty = true;
                 rebuild();
             }), "Arms", "Switches this skin between wide (classic) and thin (slim) arms.");
+        }
+
+        if (capes) {
+            int size = Math.max(24, Math.min(64, this.height - y - gap - 8));
+            previewArea = new Area(0, 4 + (LEFT_W - Math.min(size, LEFT_W)) / 2, Math.min(y + gap + 4, this.height - size - 4),
+                    Math.min(size, LEFT_W), size);
         }
 
         int rx = this.width - RIGHT_W - 4;
@@ -675,7 +780,9 @@ public class SkinEditorScreen extends Screen {
             rebuild();
         });
         final int arrowIndex = iconButtons.size() - 1;
-        addRenderableOnly((Renderable) (g, mx, my, pt) -> drawButtonIcons(g, arrowIndex, arrowIndex + 1));
+        addRenderableOnly((Renderable) (g, mx, my, pt) -> {
+            drawButtonIcons(g, arrowIndex, arrowIndex + 1);
+        });
         if (fineOpen) {
             for (int i = 0; i < 6; i++) {
                 int index = i;
@@ -1069,6 +1176,9 @@ public class SkinEditorScreen extends Screen {
     }
 
     private void setPixel(int docIndex, int index, int argb) {
+        if (capes && !SkinDoc.onCape(index % 64, index / 64)) {
+            return;
+        }
         record(docIndex, index, argb);
         if (mirror && cfg.allowMirror) {
             int partner = PlayerGeometry.mirrorTable(docs.get(docIndex).slim)[index];
@@ -1120,7 +1230,7 @@ public class SkinEditorScreen extends Screen {
     }
 
     private int[] faceRect(int code) {
-        List<Box> boxes = PlayerGeometry.boxes(docs.get(ModelRaster.docOf(code)).slim);
+        List<Box> boxes = docs.get(ModelRaster.docOf(code)).boxes();
         Box box = boxes.get(ModelRaster.boxOf(code));
         return box.rect(PlayerGeometry.Face.values()[ModelRaster.faceOf(code)]);
     }
@@ -1274,6 +1384,10 @@ public class SkinEditorScreen extends Screen {
         if (current == null) {
             return;
         }
+        if (capes) {
+            sendCape(current, target);
+            return;
+        }
         try {
             ModelRaster shot = new ModelRaster(480, 640);
             shot.render(Collections.singletonList(current), new ModelRaster.View(), new BitSet());
@@ -1310,6 +1424,51 @@ public class SkinEditorScreen extends Screen {
         }
     }
 
+    private Path capePicture(SkinDoc current, int shape, Path file) throws IOException {
+        SkinDoc copy = new SkinDoc(current.name, false);
+        System.arraycopy(current.pixels, 0, copy.pixels, 0, copy.pixels.length);
+        copy.shape = shape;
+        ModelRaster shot = new ModelRaster(480, 480);
+        ModelRaster.View angle = new ModelRaster.View();
+        angle.yaw = 160;
+        shot.render(Collections.singletonList(copy), angle, new BitSet());
+        BufferedImage model = new BufferedImage(shot.width, shot.height, BufferedImage.TYPE_INT_ARGB);
+        model.setRGB(0, 0, shot.width, shot.height, shot.color, 0, shot.width);
+        BufferedImage picture = new BufferedImage(shot.width, shot.height, BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D paint = picture.createGraphics();
+        paint.setColor(new Color(0x2B2D31));
+        paint.fillRect(0, 0, shot.width, shot.height);
+        paint.drawImage(model, 0, 0, null);
+        paint.dispose();
+        ImageIO.write(picture, "png", file.toFile());
+        file.toFile().deleteOnExit();
+        return file;
+    }
+
+    private void sendCape(SkinDoc current, SendTargets.Target target) {
+        try {
+            Path folder = Files.createTempDirectory("hearth-send-");
+            folder.toFile().deleteOnExit();
+            String base = current.name.replaceAll("[\\\\/:*?\"<>|]", "_");
+            Path first = capePicture(current, PlayerGeometry.CAPE, folder.resolve(base + " cape.png"));
+            Path second = capePicture(current, PlayerGeometry.ELYTRA, folder.resolve(base + " elytra.png"));
+            Path third = folder.resolve(base + ".png");
+            Files.write(third, current.capePng());
+            third.toFile().deleteOnExit();
+            say("Sending to " + target.label() + "...", YELLOW);
+            target.send(first, sent -> {
+                if (!sent) {
+                    Minecraft.getInstance().execute(() -> say("Couldn't send the cape.", RED));
+                    return;
+                }
+                target.send(second, again -> target.send(third, done -> Minecraft.getInstance().execute(
+                        () -> say(done ? "Cape sent!" : "Couldn't send the cape file.", done ? GREEN : RED))));
+            });
+        } catch (IOException | RuntimeException e) {
+            say("Couldn't send: " + e.getMessage(), RED);
+        }
+    }
+
     private List<Clip> clipOf(int doc) {
         int minX = 63;
         int minY = 63;
@@ -1321,7 +1480,7 @@ public class SkinEditorScreen extends Screen {
         for (int bit = sel.nextSetBit(doc * 4096); bit >= 0 && bit < (doc + 1) * 4096; bit = sel.nextSetBit(bit + 1)) {
             int x = bit % 64;
             int y = (bit % 4096) / 64;
-            int[] at = locate(docs.get(doc).slim, y * 64 + x);
+            int[] at = locate(docs.get(doc), y * 64 + x);
             clip.add(new Clip(x - minX, y - minY, at == null ? -1 : at[0], at == null ? 0 : at[1],
                     at == null ? x : at[2], at == null ? y : at[3], docs.get(doc).pixels[y * 64 + x]));
         }
@@ -1408,8 +1567,8 @@ public class SkinEditorScreen extends Screen {
         rebuild();
     }
 
-    private static int[] locate(boolean slim, int pixel) {
-        List<Box> boxes = PlayerGeometry.boxes(slim);
+    private static int[] locate(SkinDoc skin, int pixel) {
+        List<Box> boxes = skin.boxes();
         int x = pixel % 64;
         int y = pixel / 64;
         for (int b = 0; b < boxes.size(); b++) {
@@ -1428,7 +1587,7 @@ public class SkinEditorScreen extends Screen {
         if (clipboard == null || doc >= docs.size()) {
             return writes;
         }
-        List<Box> boxes = PlayerGeometry.boxes(docs.get(doc).slim);
+        List<Box> boxes = docs.get(doc).boxes();
         for (Clip c : clipboard) {
             if ((c.color() >>> 24) == 0 && !cfg.pasteClears) {
                 continue;
@@ -1490,16 +1649,16 @@ public class SkinEditorScreen extends Screen {
     }
 
     private void selectPart(int doc, int pixel, boolean add) {
-        int[] at = locate(docs.get(doc).slim, pixel);
+        int[] at = locate(docs.get(doc), pixel);
         if (at == null) {
             return;
         }
-        List<Box> boxes = PlayerGeometry.boxes(docs.get(doc).slim);
+        List<Box> boxes = docs.get(doc).boxes();
         if (!add) {
             sel.clear();
         }
         for (Box box : boxes) {
-            if (box.part() != boxes.get(at[0]).part() || (!cfg.fileView && !(box.outer() ? view.showOuter : view.showBase))) {
+            if (box.part() != boxes.get(at[0]).part() || (!fileView() && !(box.outer() ? view.showOuter : view.showBase))) {
                 continue;
             }
             for (PlayerGeometry.Face face : PlayerGeometry.Face.values()) {
@@ -1535,6 +1694,9 @@ public class SkinEditorScreen extends Screen {
     }
 
     private void addDoc(SkinDoc doc) {
+        if (capes) {
+            doc.shape = fileView() ? PlayerGeometry.SHEET : elytra ? PlayerGeometry.ELYTRA : PlayerGeometry.CAPE;
+        }
         if (docs.isEmpty()) {
             docs.add(doc);
             active = 0;
@@ -1604,6 +1766,19 @@ public class SkinEditorScreen extends Screen {
     }
 
     private void openSkinFile(Path file) {
+        if (capes) {
+            try {
+                byte[] png = caldoris.hearth.cape.Capes.normalize(Files.readAllBytes(file), false);
+                if (png == null) {
+                    say("That isn't a cape picture.", RED);
+                } else {
+                    addCape(png, file.getFileName().toString().replaceAll("(?i)\\.png$", ""));
+                }
+            } catch (IOException | RuntimeException e) {
+                say("Couldn't open that cape: " + e.getMessage(), RED);
+            }
+            return;
+        }
         try {
             SkinUploader.ValidSkin valid = SkinUploader.validate(file);
             String name = file.getFileName().toString().replaceAll("(?i)\\.png$", "");
@@ -1681,7 +1856,7 @@ public class SkinEditorScreen extends Screen {
                         say(problem, RED);
                     } else if (path != null && !Compat.isBlank(path)) {
                         Path target = Compat.path(path.toLowerCase().endsWith(".png") ? path : path + ".png");
-                        Files.write(target, d.toPng());
+                        Files.write(target, capes ? d.capePng() : d.toPng());
                         say("Saved to " + target.getFileName(), GREEN);
                     }
                 } catch (IOException | RuntimeException e) {
@@ -1695,10 +1870,20 @@ public class SkinEditorScreen extends Screen {
     }
 
     private void saveToLibrary(SkinDoc d, String name) {
-        String clean = SkinLibrary.cleanName(name, "Edited Skin");
+        String clean = SkinLibrary.cleanName(name, capes ? "My cape" : "Edited Skin");
         busy = true;
         modal = Modal.NONE;
         rebuild();
+        if (capes) {
+            busy = false;
+            d.name = Compat.isBlank(name) ? "My cape" : name.trim();
+            say("Saving...", YELLOW);
+            cape(() -> {
+                caldoris.hearth.cape.CapeShelf.save(d.name, d.capePng());
+                return "Saved \"" + d.name + "\" to your library.";
+            });
+            return;
+        }
         Thread thread = new Thread(() -> {
             String result;
             int color = GREEN;
@@ -1771,7 +1956,7 @@ public class SkinEditorScreen extends Screen {
         switch (modal) {
             case FILE: {
                 title = "File";
-                rows = 7;
+                rows = capes ? 8 : 7;
             } break;
             case CONTROLS: {
                 title = "Controls";
@@ -1794,11 +1979,11 @@ public class SkinEditorScreen extends Screen {
                 rows = 3;
             } break;
             case REPLACE: {
-                title = "Three skins are open - get rid of which one?";
+                title = "Three " + noun() + "s are open - get rid of which one?";
                 rows = 5;
             } break;
             case PICK_SKIN: {
-                title = "Which skin?";
+                title = "Which " + noun() + "?";
                 rows = 5;
             } break;
             default: {
@@ -1826,6 +2011,10 @@ public class SkinEditorScreen extends Screen {
         int x = bx + 10;
         switch (modal) {
             case FILE: {
+                if (capes) {
+                    buildCapeFileMenu(x, y, w);
+                    break;
+                }
                 modalButton(x, y, w, "Open from Computer...", this::openFromComputer);
                 modalButton(x, y + 22, w, "Open from Library...", () -> openModal(Modal.LIBRARY));
                 modalButton(x, y + 44, w, "Save to Computer...", () -> pickSkin(index -> saveToComputer(docs.get(index))));
@@ -1863,7 +2052,7 @@ public class SkinEditorScreen extends Screen {
             case REPLACE: {
                 for (int i = 0; i < docs.size(); i++) {
                     int index = i;
-                    modalButton(x, y, w, "Replace skin " + (i + 1), () -> {
+                    modalButton(x, y, w, "Replace " + noun() + " " + (i + 1), () -> {
                         if (pendingDoc != null) {
                             docs.set(index, pendingDoc);
                             active = index;
@@ -1889,11 +2078,11 @@ public class SkinEditorScreen extends Screen {
                 int menuW = 92;
                 int mx = Math.max(2, Math.min(this.width - menuW - 2, menuX));
                 int my = Math.max(2, Math.min(this.height - 46, menuY - 40));
-                modalButton(mx, my, menuW, ROW + 2, "Select skin " + (menuDoc + 1), () -> {
+                modalButton(mx, my, menuW, ROW + 2, "Select " + noun() + " " + (menuDoc + 1), () -> {
                     active = menuDoc;
                     closeModal();
                 });
-                modalButton(mx, my + ROW + 4, menuW, ROW + 2, "Remove skin " + (menuDoc + 1), () -> {
+                modalButton(mx, my + ROW + 4, menuW, ROW + 2, "Remove " + noun() + " " + (menuDoc + 1), () -> {
                     int index = menuDoc;
                     closeModal();
                     removeDoc(index);
@@ -1948,8 +2137,8 @@ public class SkinEditorScreen extends Screen {
                 modalButton(x, y + 24 + SEND_ROWS * 22, w, cancel, this::closeModal);
             } break;
             case SETTINGS: {
-                skinViewButton = modalButton(x, y, w, "Skin view: " + (cfg.fileView ? "Skin file" : "3D model"), () -> {
-                    cfg.fileView = !cfg.fileView;
+                skinViewButton = modalButton(x, y, w, (capes ? "Cape view: " : "Skin view: ") + (fileView() ? (capes ? "Cape file" : "Skin file") : "3D model"), () -> {
+                    setFileView(!fileView());
                     settingsDirty = true;
                     clearSelection();
                     fileZoomOverride = 0;
@@ -2042,6 +2231,63 @@ public class SkinEditorScreen extends Screen {
             default: {
             } break;
         }
+    }
+
+    private void buildCapeFileMenu(int x, int y, int w) {
+        modalButton(x, y, w, "Open from Computer...", this::openFromComputer);
+        modalButton(x, y + 22, w, "Open from Library...", () -> openShelf(false));
+        modalButton(x, y + 44, w, "Open from Preset Capes...", () -> openShelf(true));
+        modalButton(x, y + 66, w, "Save to Computer...", () -> pickSkin(index -> saveToComputer(docs.get(index))));
+        modalButton(x, y + 88, w, "Save to Library...", () -> pickSkin(index -> {
+            saveIndex = index;
+            modal = Modal.SAVE_LIBRARY;
+            rebuild();
+        }));
+        modalButton(x, y + 110, w, "Apply to My Account", () -> pickSkin(index -> applyCape(docs.get(index))));
+        modalButton(x, y + 132, w, "New Blank Cape", () -> {
+            modal = Modal.NONE;
+            addDoc(SkinDoc.blankCape("New Cape"));
+            if (modal == Modal.NONE) {
+                rebuild();
+            }
+        });
+        modalButton(x, y + 154, w, "Close", this::closeModal);
+    }
+
+    private void openShelf(boolean presets) {
+        closeModal();
+        Minecraft.getInstance().setScreenAndShow(new CapeShelfScreen(this, presets, this::addCape));
+    }
+
+    private void applyCape(SkinDoc d) {
+        closeModal();
+        say("Putting your cape on...", YELLOW);
+        cape(() -> {
+            caldoris.hearth.cape.Capes.publish(caldoris.hearth.identity.PlayerIdentity.localUuid(), d.capePng());
+            return "You're wearing it! Everyone with Hearth can see it.";
+        });
+    }
+
+    private interface CapeTask {
+        String run() throws Exception;
+    }
+
+    private void cape(CapeTask task) {
+        Thread thread = new Thread(() -> {
+            String result;
+            int color = GREEN;
+            try {
+                result = task.run();
+            } catch (Exception e) {
+                result = "That didn't work: " + e.getMessage();
+                color = RED;
+            }
+            String said = result;
+            int saidColor = color;
+            Minecraft.getInstance().execute(() -> say(said, saidColor));
+        }, "hearth-cape-task");
+        thread.setDaemon(true);
+        thread.start();
     }
 
     private Button modalButton(int x, int y, int w, String label, Runnable action) {
@@ -2140,6 +2386,9 @@ public class SkinEditorScreen extends Screen {
         int n = Math.max(1, docs.size());
         int cellW = (vpW - 16 - (n - 1) * FILE_GAP) / n;
         int cellH = vpH - 30;
+        if (capes) {
+            return Math.max(1, Math.min(cellW / 64, cellH / 32) * 3 / 4);
+        }
         return Math.max(1, Math.min(cellW, cellH) / 64);
     }
 
@@ -2151,13 +2400,16 @@ public class SkinEditorScreen extends Screen {
     }
 
     private int fileTop() {
-        return vpY + (vpH - 64 * fileZoom()) / 2 - 6 + filePanY;
+        return vpY + (vpH - sheetRows() * fileZoom()) / 2 - 6 + filePanY;
     }
 
     private int fileDocAt(double mx, double my) {
+        if (mx < vpX || mx >= vpX + vpW || my < vpY || my >= vpY + vpH) {
+            return -1;
+        }
         int z = fileZoom();
         for (int i = 0; i < docs.size(); i++) {
-            if (mx >= fileLeft(i) && mx < fileLeft(i) + 64 * z && my >= fileTop() && my < fileTop() + 64 * z) {
+            if (mx >= fileLeft(i) && mx < fileLeft(i) + 64 * z && my >= fileTop() && my < fileTop() + sheetRows() * z) {
                 return i;
             }
         }
@@ -2180,6 +2432,9 @@ public class SkinEditorScreen extends Screen {
         int[] out = new int[64 * 64];
         for (int y = 0; y < 64; y++) {
             for (int x = 0; x < 64; x++) {
+                if (y >= sheetRows()) {
+                    continue;
+                }
                 int argb = d.pixels[y * 64 + x];
                 int a = argb >>> 24;
                 int base = (((x >> 1) + (y >> 1)) & 1) == 0 ? 0x44 : 0x33;
@@ -2221,27 +2476,27 @@ public class SkinEditorScreen extends Screen {
             }
             if (cfg.showGrid && z >= 3) {
                 for (int k = 0; k <= 64; k++) {
-                    g.fill(left + k * z, top, left + k * z + 1, top + 64 * z, 0x60808080);
+                    g.fill(left + k * z, top, left + k * z + 1, top + sheetRows() * z, 0x60808080);
                 }
-                for (int k = 0; k <= 64; k++) {
+                for (int k = 0; k <= sheetRows(); k++) {
                     for (int c = 0; c < 64; c++) {
                         g.fill(left + c * z + 1, top + k * z, left + (c + 1) * z, top + k * z + 1, 0x60808080);
                     }
                 }
             }
-            for (Box box : PlayerGeometry.boxes(docs.get(i).slim)) {
+            for (Box box : docs.get(i).boxes()) {
                 for (PlayerGeometry.Face face : PlayerGeometry.Face.values()) {
                     int[] r = box.rect(face);
-                    outline(g, left + r[0] * z, top + r[1] * z, r[2] * z, r[3] * z, 0x22FFFFFF);
+                    outline(g, left + r[0] * z, top + r[1] * z, r[2] * z, r[3] * z, capes ? 0x66FFFFFF : 0x22FFFFFF);
                 }
             }
-            outline(g, left - 1, top - 1, 64 * z + 2, 64 * z + 2, i == active ? YELLOW : 0x66FFFFFF);
+            outline(g, left - 1, top - 1, 64 * z + 2, sheetRows() * z + 2, i == active ? YELLOW : 0x66FFFFFF);
             String label = String.valueOf(i + 1);
             int lw = this.font.width(label);
             int lx = left + 32 * z;
-            boolean over = mouseX >= lx - 10 && mouseX < lx + 10 && mouseY >= top + 64 * z + 3 && mouseY < top + 64 * z + 15;
-            g.text(this.font, label, lx - lw / 2, top + 64 * z + 5, i == active ? YELLOW : (over ? WHITE : GRAY), true);
-            skinLabels.add(new Area(i, lx - 10, top + 64 * z + 3, 20, 12));
+            boolean over = mouseX >= lx - 10 && mouseX < lx + 10 && mouseY >= top + sheetRows() * z + 3 && mouseY < top + sheetRows() * z + 15;
+            g.text(this.font, label, lx - lw / 2, top + sheetRows() * z + 5, i == active ? YELLOW : (over ? WHITE : GRAY), true);
+            skinLabels.add(new Area(i, lx - 10, top + sheetRows() * z + 3, 20, 12));
         }
         int overDoc = modal == Modal.NONE && drag == Drag.NONE && !pasteMode ? fileDocAt(mouseX, mouseY) : -1;
         if (overDoc >= 0 && cfg.hoverStyle != 2) {
@@ -2310,7 +2565,7 @@ public class SkinEditorScreen extends Screen {
     }
 
     private int[] fileFaceAt(int doc, int tx, int ty) {
-        for (Box box : PlayerGeometry.boxes(docs.get(doc).slim)) {
+        for (Box box : docs.get(doc).boxes()) {
             for (PlayerGeometry.Face face : PlayerGeometry.Face.values()) {
                 int[] r = box.rect(face);
                 if (tx >= r[0] && tx < r[0] + r[2] && ty >= r[1] && ty < r[1] + r[3]) {
@@ -2609,7 +2864,7 @@ public class SkinEditorScreen extends Screen {
         Button view = skinViewButton;
         if (view != null && modalWidgets.contains(view) && mx >= view.getX() && mx < view.getX() + view.getWidth()
                 && my >= view.getY() && my < view.getY() + view.getHeight()) {
-            caldoris.hearth.client.HomeStyle.tip(g, this.font, "Skin view", "3D model: paint on the turning model. Skin file: the flat picture the skin "
+            caldoris.hearth.client.HomeStyle.tip(g, this.font, capes ? "Cape view" : "Skin view", "3D model: paint on the turning model. Skin file: the flat picture the skin "
                     + "is saved as, with every open skin side by side.", mx, my, this.width, this.height);
         }
     }
@@ -2672,7 +2927,7 @@ public class SkinEditorScreen extends Screen {
         if (pasting ? !pasteMode : statusColor != YELLOW && lastShownMillis - statusSince > 4000) {
             status = "";
         }
-        int hovered = modal == Modal.NONE && drag == Drag.NONE && !cfg.fileView ? codeAt(mouseX, mouseY) : -1;
+        int hovered = modal == Modal.NONE && drag == Drag.NONE && !fileView() ? codeAt(mouseX, mouseY) : -1;
         if (hovered != view.highlightHit) {
             view.highlightHit = hovered;
             dirty = true;
@@ -2692,29 +2947,33 @@ public class SkinEditorScreen extends Screen {
             int hash = workspaceHash();
             if (hash != savedHash) {
                 savedHash = hash;
-                EditorWorkspace.save(docs, active);
+                EditorWorkspace.save(docs, active, capes);
             }
         }
-        if (!cfg.fileView) {
+        if (!fileView()) {
             refreshImage();
         }
 
         outline(g, vpX - 1, vpY - 1, vpW + 2, vpH + 2, 0x66FFFFFF);
         if (docs.isEmpty()) {
-            center(g, loadingFirst ? "Loading your skin..." : "No skin open - drop a skin file here, or use File > Open from Computer", vpY + vpH / 2, GRAY);
-        } else if (cfg.fileView) {
+            center(g, loadingFirst ? "Loading your " + noun() + "..." : "No " + noun() + " open - use File > Open from Computer", vpY + vpH / 2, GRAY);
+        } else if (fileView()) {
             int over = pasteMode && modal == Modal.NONE ? fileDocAt(mouseX, mouseY) : -1;
             int[] before = over < 0 ? null : applyPreview(over, pasteWrites(over, fileTexelX(over, mouseX), fileTexelY(mouseY), null));
+            boolean clipped = GuiImages.clipBegin(g, vpX, vpY, vpX + vpW, vpY + vpH);
             drawFileView(g, mouseX, mouseY);
+            if (clipped) {
+                GuiImages.clipEnd(g);
+            }
             endPreview(over, before);
         } else if (!GuiImages.draw(g, tex, vpX, vpY, vpW, vpH)) {
             center(g, tex == null ? "Preparing the model..." : "Can't show the model here", vpY + vpH / 2, GRAY);
         }
-        if (!cfg.fileView) {
+        if (!fileView()) {
             skinLabels.clear();
         }
-        for (int i = 0; i < docs.size() && !cfg.fileView; i++) {
-            double off = ModelRaster.offsetX(i, docs.size());
+        for (int i = 0; i < docs.size() && !fileView(); i++) {
+            double off = capes ? -ModelRaster.offsetX(i, docs.size()) : ModelRaster.offsetX(i, docs.size());
             double scale = bufH * 0.82 / 32.0 * view.zoom;
             int lx = vpX + (int) Math.round((bufW / 2.0 + Math.cos(Math.toRadians(view.yaw)) * off * scale + view.panX) / bufW * vpW);
             String label = String.valueOf(i + 1);
@@ -2740,6 +2999,9 @@ public class SkinEditorScreen extends Screen {
             }
         }
         drawLayersAndParts(g, rx, mouseX, mouseY);
+        if (capes) {
+            drawPreview(g);
+        }
         drawFinePanel(g);
 
         super.extractRenderState(g, mouseX, mouseY, partialTick);
@@ -2754,6 +3016,10 @@ public class SkinEditorScreen extends Screen {
         layerAreas.clear();
         partAreas.clear();
         int y = layersTop();
+        if (capes) {
+            drawCapeParts(g, rx, y);
+            return;
+        }
         if (cfg.allowLayerToggle) {
             String[] names = {"Body", "Outer layer"};
             boolean[] on = {view.showBase, view.showOuter};
@@ -2762,14 +3028,15 @@ public class SkinEditorScreen extends Screen {
                 names = new String[]{"Body", "Outer"};
             }
             int wide = tight ? RIGHT_W / 2 - 1 : RIGHT_W;
-            for (int i = 0; i < 2 && !cfg.fileView; i++) {
+            for (int i = 0; i < 2; i++) {
                 int left = tight ? rx + i * (RIGHT_W / 2 + 1) : rx;
-                g.fill(left, y, left + wide, y + 12, on[i] ? ORANGE : 0xFF555555);
+                g.fill(left, y, left + wide, y + 12, fileView() || on[i] ? ORANGE : 0xFF555555);
                 g.text(this.font, names[i], left + (wide - this.font.width(names[i])) / 2, y + 2, WHITE, false);
-                layerAreas.add(new Area(i, left, y, wide, 12));
+                if (!fileView()) {
+                    layerAreas.add(new Area(i, left, y, wide, 12));
+                }
                 y += tight ? 0 : 14;
             }
-            y += cfg.fileView && !tight ? 28 : 0;
             y += tight ? 14 : 2;
         }
         if (cfg.allowPartToggles) {
@@ -2786,12 +3053,75 @@ public class SkinEditorScreen extends Screen {
             for (int p = 0; p < 6; p++) {
                 int bx = cx + boxes[p][0];
                 int by = y + boxes[p][1];
-                outline(g, bx, by, boxes[p][2], boxes[p][3], cfg.fileView || view.partVisible[p] ? ORANGE : OFF);
-                if (cfg.fileView) {
+                outline(g, bx, by, boxes[p][2], boxes[p][3], fileView() || view.partVisible[p] ? ORANGE : OFF);
+                if (fileView()) {
                     continue;
                 }
                 partAreas.add(new Area(p, bx, by, boxes[p][2], boxes[p][3]));
             }
+        }
+    }
+
+    private Area elytraToggle;
+
+    private void drawCapeParts(GuiGraphicsExtractor g, int rx, int y) {
+        elytraToggle = null;
+        if (!CapeDraw.ELYTRA) {
+            return;
+        }
+        g.fill(rx, y, rx + RIGHT_W, y + 12, elytra ? 0xFF00AAAA : 0xFF555555);
+        String title = "Elytra Mode";
+        g.text(this.font, title, rx + (RIGHT_W - this.font.width(title)) / 2, y + 2, WHITE, false);
+        elytraToggle = new Area(0, rx, y, RIGHT_W, 12);
+        int top = y + 14;
+        int size = this.height - top >= 33 ? 2 : 1;
+        int[] icon = CapeDraw.elytraIcon();
+        for (int side = 0; side < 2; side++) {
+            int part = (side == 0 ? PlayerGeometry.Part.LEFT_ARM : PlayerGeometry.Part.RIGHT_ARM).ordinal();
+            boolean on = view.partVisible[part] || fileView();
+            int left = rx + RIGHT_W / 2 - 8 * size - 1 + side * (8 * size + 2);
+            for (int i = 0; icon != null && i < 256; i++) {
+                if ((i % 16 < 8) != (side == 0) || (icon[i] >>> 24) < 16) {
+                    continue;
+                }
+                int color = on ? 0xFF000000 | icon[i] : 0xFF000000 | ((icon[i] >> 2) & 0x3F3F3F);
+                int px = left + (i % 16 - side * 8) * size;
+                int py = top + i / 16 * size;
+                g.fill(px, py, px + size, py + size, color);
+            }
+            if (!fileView()) {
+                partAreas.add(new Area(part, left, top, 8 * size, 16 * size));
+            }
+        }
+    }
+
+    private void drawPreview(GuiGraphicsExtractor g) {
+        if (previewArea == null || docs.isEmpty() || modal != Modal.NONE) {
+            return;
+        }
+        int x0 = previewArea.x();
+        int y0 = previewArea.y();
+        int x1 = x0 + previewArea.w();
+        int y1 = y0 + previewArea.h();
+        outline(g, x0, y0, previewArea.w(), previewArea.h(), 0x66FFFFFF);
+        if (playerSkin == null) {
+            return;
+        }
+        SkinDoc current = doc();
+        int stamp = java.util.Arrays.hashCode(current.pixels);
+        if (wornPng == null || stamp != wornStamp && stroke == null) {
+            try {
+                wornPng = current.capePng();
+                wornStamp = stamp;
+            } catch (IOException e) {
+                return;
+            }
+        }
+        float sway = 14.0F * (float) Math.sin(System.nanoTime() / 900_000_000.0);
+        if (!elytra) {
+            SkinModelRenderer.draw(g, playerSkin, playerSlim, wornPng, x0 + 1, y0 + 1, x1 - 1, y1 - 1, sway, 15);
+        } else if (!SkinModelRenderer.drawElytra(g, playerSkin, playerSlim, wornPng, x0 + 1, y0 + 1, x1 - 1, y1 - 1, sway, 15)) {
+            CapeDraw.draw(g, playerSkin, wornPng, true, playerSlim, Math.toRadians(sway), x0, y0, x1 - x0, y1 - y0);
         }
     }
 
@@ -2819,6 +3149,14 @@ public class SkinEditorScreen extends Screen {
         }
         lastMouseX = event.x();
         lastMouseY = event.y();
+
+        if (capes && elytraToggle != null && elytraToggle.contains(event.x(), event.y())) {
+            elytra = !elytra;
+            clearSelection();
+            dirty = true;
+            rebuild();
+            return true;
+        }
 
         if (inFinePanel(event.x(), event.y())) {
             int row = fineRowAt(event.x(), event.y());
@@ -2888,7 +3226,7 @@ public class SkinEditorScreen extends Screen {
         if (event.x() < vpX || event.x() >= vpX + vpW || event.y() < vpY || event.y() >= vpY + vpH) {
             return false;
         }
-        if (cfg.fileView) {
+        if (fileView()) {
             if (doubleClick && event.button() == 0 && tool == Tool.SELECT && !pasteMode && fileDocAt(event.x(), event.y()) >= 0) {
                 int doc = fileDocAt(event.x(), event.y());
                 selectPart(doc, clamp63(fileTexelY(event.y())) * 64 + clamp63(fileTexelX(doc, event.x())),
@@ -3047,7 +3385,7 @@ public class SkinEditorScreen extends Screen {
         if (inFinePanel(mouseX, mouseY)) {
             return true;
         }
-        if (cfg.fileView && modal == Modal.NONE && mouseX >= vpX && mouseX < vpX + vpW && mouseY >= vpY && mouseY < vpY + vpH && verticalAmount != 0) {
+        if (fileView() && modal == Modal.NONE && mouseX >= vpX && mouseX < vpX + vpW && mouseY >= vpY && mouseY < vpY + vpH && verticalAmount != 0) {
             int z = fileZoom();
             fileZoomOverride = Math.max(1, Math.min(16, z + ((verticalAmount > 0 ? 1 : -1) * (cfg.invertZoom ? -1 : 1))));
             return true;
@@ -3170,7 +3508,7 @@ public class SkinEditorScreen extends Screen {
     @Override
     public void onClose() {
         cfg.save();
-        EditorWorkspace.save(docs, active);
+        EditorWorkspace.save(docs, active, capes);
         if (shutdownHook != null) {
             try {
                 Runtime.getRuntime().removeShutdownHook(shutdownHook);

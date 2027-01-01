@@ -51,11 +51,11 @@ public final class EditorWorkspace {
     private EditorWorkspace() {
     }
 
-    private static Path file() {
-        return Platform.get().configDir().resolve("hearth").resolve("skin-editor-workspace.json");
+    private static Path file(boolean capes) {
+        return Platform.get().configDir().resolve("hearth").resolve(capes ? "cape-editor-workspace.json" : "skin-editor-workspace.json");
     }
 
-    public static void save(List<SkinDoc> docs, int active) {
+    public static void save(List<SkinDoc> docs, int active, boolean capes) {
         try {
             JsonArray array = new JsonArray();
             for (SkinDoc doc : docs) {
@@ -71,19 +71,19 @@ public final class EditorWorkspace {
             JsonObject root = new JsonObject();
             root.add("skins", array);
             root.addProperty("active", active);
-            Files.createDirectories(file().getParent());
-            Compat.writeString(file(), root.toString());
+            Files.createDirectories(file(capes).getParent());
+            Compat.writeString(file(capes), root.toString());
         } catch (IOException | RuntimeException e) {
             System.err.println("[Hearth] Couldn't save the skin editor workspace: " + e);
         }
     }
 
-    public static Loaded load() {
+    public static Loaded load(boolean capes) {
         try {
-            if (!Files.exists(file())) {
+            if (!Files.exists(file(capes))) {
                 return null;
             }
-            JsonObject root = Json.parse(Compat.readString(file())).getAsJsonObject();
+            JsonObject root = Json.parse(Compat.readString(file(capes))).getAsJsonObject();
             List<SkinDoc> docs = new ArrayList<>();
             for (JsonElement element : root.getAsJsonArray("skins")) {
                 JsonObject o = element.getAsJsonObject();

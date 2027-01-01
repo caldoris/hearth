@@ -1,0 +1,18 @@
+NativeImage\.read\(NativeImage\.Format\.RGBA,\s* => NativeImage.read(
+^(\s*)state\.attackTime = 0\.0F; => $1// (26.3: AvatarRenderState.attackTime no longer exists)
+\bevent\.button\(\) => caldoris.hearth.client.Compat263.button(event)
+\bevent\.key\(\) => caldoris.hearth.client.Compat263.key(event)
+\bevent\.modifiers\(\) => caldoris.hearth.client.Compat263.mods(event)
+
+
+InputConstants\.Type\.KEYSYM => InputConstants.Type.KEYBOARD
+public void extractRenderState\(GuiGraphicsExtractor (\w+), int (\w+), int (\w+), float (\w+)\) \{ => public void extractRenderState(GuiGraphicsExtractor $1) { int $2 = $1.mouseX(); int $3 = $1.mouseY(); float $4 = $1.partialTicks();
+\((\w+), (mouseX|mx), (\w+), (\w+)\) -> \{ => $1 -> { int $2 = $1.mouseX(); int $3 = $1.mouseY(); float $4 = $1.partialTicks();
+\bRenderPipelines\.GUI_TEXTURED\b => GuiPipeline.TEXTURED
+import net\.minecraft\.client\.renderer\.RenderPipelines; => import net.minecraft.client.gui.GuiPipeline;
+\.extractRenderState\((\w+), mouseX, mouseY, partialTick\) => .extractRenderState($1)
+\.invokeAddRenderableOnly\( => .getHearthRenderables().add(
+\(\(Button\) child\)\.visible => ((Button) child).isVisible()
+\(\(EditBox\) child\)\.visible => ((EditBox) child).isVisible()
+SimpleSoundInstance\.forUI\(event, => SimpleSoundInstance.forUI(net.minecraft.core.Holder.direct(event),
+\.extractRenderState\((\w+), -1000, -1000, \w+\) => .extractRenderState($1)

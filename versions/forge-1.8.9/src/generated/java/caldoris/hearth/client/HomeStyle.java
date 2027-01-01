@@ -70,7 +70,9 @@ public final class HomeStyle {
         box.setY(y + (h - 8) / 2);
         box.setWidth(w - 10);
         box.setHeight(h - (h - 8) / 2);
-        return (g, mouseX, mouseY, partialTick) -> field(g, x, y, w, h, box.isFocused());
+        return (g, mouseX, mouseY, partialTick) -> {
+            field(g, x, y, w, h, box.isFocused());
+        };
     }
 
     public static void button(GuiGraphicsExtractor g, Font font, Button button, int mouseX, int mouseY) {
@@ -100,6 +102,9 @@ public final class HomeStyle {
         }
         lines.add(line);
         int titleLines = 1;
+        if (text == null) {
+            titleLines = lines.size();
+        }
         int w = 0;
         for (String each : lines) {
             w = Math.max(w, font.width(each));

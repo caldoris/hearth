@@ -19,6 +19,8 @@ public class ChatScreenMixin {
         ChatScreen screen = (ChatScreen) (Object) this;
         ChatTabBar bar = new ChatTabBar(screen.width, screen.height);
         ((List<GuiEventListener>) (List<?>) screen.children()).add(new ChatTabClicks(bar, screen));
-        ((ScreenAccessor) (Object) screen).invokeAddRenderableOnly((graphics, mouseX, mouseY, partialTick) -> bar.render(graphics, mouseX, mouseY));
+        ((ScreenAccessor) (Object) screen).invokeAddRenderableOnly((graphics, mouseX, mouseY, partialTick) -> {
+            bar.render(graphics, mouseX, mouseY);
+        });
     }
 }

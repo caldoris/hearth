@@ -32,6 +32,7 @@ public final class EditorSettings {
     public int hoverStyle = 0;
     public boolean outlineSelection = false;
     public boolean pasteClears = false;
+    public boolean capeFileView = false;
     public boolean fileView = false;
 
     public int[] palette = {0xFF000000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};

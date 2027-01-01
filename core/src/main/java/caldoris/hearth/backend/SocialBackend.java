@@ -1179,6 +1179,38 @@ public class SocialBackend {
         }
     }
 
+    public void putCape(String base64) throws IOException, InterruptedException {
+        String path = "capes/" + PlayerIdentity.localUuid();
+        if (base64 == null) {
+            signals.delete(path);
+            return;
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("png", base64);
+        signals.put(path, body.toString());
+    }
+
+    public String getCape(UUID uuid) throws IOException, InterruptedException {
+        String json = signals.get("capes/" + uuid + "/png", "");
+        if (json == null || json.trim().equals("null")) {
+            return null;
+        }
+        return new JsonParser().parse(json).getAsString();
+    }
+
+    public String capeLibrary() throws IOException, InterruptedException {
+        return signals.get("capelibrary/" + PlayerIdentity.localUuid(), "");
+    }
+
+    public void putLibraryCape(String id, String json) throws IOException, InterruptedException {
+        String path = "capelibrary/" + PlayerIdentity.localUuid() + "/" + id;
+        if (json == null) {
+            signals.delete(path);
+        } else {
+            signals.put(path, json);
+        }
+    }
+
     private String archiveRoot() {
         return "archive/" + PlayerIdentity.localUuid();
     }

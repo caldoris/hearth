@@ -78,13 +78,13 @@ def surgery_gui_images(s):
         return Math.max(1, (int) Math.round(guiUnits * guiScale()));
     }
 
-    private static Tex fromImage(BufferedImage image, int w, int h) {
+    private static Tex fromImage(BufferedImage image, int w, int h, int filter) {
         net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getMinecraft();
         net.minecraft.client.renderer.texture.DynamicTexture texture = new net.minecraft.client.renderer.texture.DynamicTexture(image);
         net.minecraft.util.ResourceLocation id = mc.getTextureManager().getDynamicTextureLocation("hearth_img_" + (counter++), texture);
         net.minecraft.client.renderer.GlStateManager.bindTexture(texture.getGlTextureId());
-        org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
-        org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, org.lwjgl.opengl.GL11.GL_LINEAR);
+        org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MIN_FILTER, filter);
+        org.lwjgl.opengl.GL11.glTexParameteri(org.lwjgl.opengl.GL11.GL_TEXTURE_2D, org.lwjgl.opengl.GL11.GL_TEXTURE_MAG_FILTER, filter);
         return new Tex(id, w, h);
     }
 
@@ -94,7 +94,7 @@ def surgery_gui_images(s):
             if (image == null) {
                 return null;
             }
-            return fromImage(image, w, h);
+            return fromImage(image, w, h, org.lwjgl.opengl.GL11.GL_LINEAR);
         } catch (IOException | RuntimeException e) {
             System.err.println("[Hearth] Couldn't make a texture from a picture: " + e);
             return null;
@@ -105,7 +105,7 @@ def surgery_gui_images(s):
         try {
             BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
             image.setRGB(0, 0, w, h, argb, 0, w);
-            return fromImage(image, w, h);
+            return fromImage(image, w, h, org.lwjgl.opengl.GL11.GL_NEAREST);
         } catch (RuntimeException e) {
             return null;
         }
@@ -186,7 +186,7 @@ def surgery_head_icon(s):
 
 SOURCES = [
     ('client/HomeStyle.java', None), ('client/ChatPanel.java', None), ('client/ChatImages.java', None), ('client/PixelIcons.java', None),
-    ('client/ImageTools.java', None), ('client/ScreenshotWatcher.java', None), ('client/screen/SocialScreen.java', None), ('client/screen/ChatTabsScreen.java', None), ('client/ChatTabBar.java', None), ('client/CursorHover.java', None), ('client/TextInput.java', None), ('client/SendTargets.java', None), ('client/TextTools.java', None),
+    ('client/ImageTools.java', None), ('client/ScreenshotWatcher.java', None), ('client/screen/SocialScreen.java', None), ('client/screen/ChatTabsScreen.java', None), ('client/ChatTabBar.java', None), ('client/CursorHover.java', None), ('client/TextInput.java', None), ('client/screen/CapeEditorScreen.java', None), ('client/screen/CapeProvidersScreen.java', None), ('client/screen/CapeShelfScreen.java', None), ('client/screen/CapeEditDialog.java', None), ('client/SendTargets.java', None), ('client/TextTools.java', None),
     ('client/screen/SkinEditorScreen.java', None), ('client/screen/SkinLibraryScreen.java', None), ('skin/SkinPreview.java', None),
     ('client/screen/ScreenshotsScreen.java', None), ('client/screen/ScreenshotEditorScreen.java', None),
     ('client/GuiImages.java', surgery_gui_images), ('client/PlayerHeadIcon.java', surgery_head_icon),

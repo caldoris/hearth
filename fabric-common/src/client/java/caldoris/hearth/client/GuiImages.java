@@ -3,7 +3,6 @@ package caldoris.hearth.client;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 import javax.imageio.ImageIO;
@@ -90,27 +89,12 @@ public final class GuiImages {
         try {
             NativeImage image = NativeImage.read(NativeImage.Format.RGBA, new ByteArrayInputStream(png));
             String name = "img/" + (counter++);
-            DynamicTexture texture = new DynamicTexture(() -> "Hearth picture " + name, image);
-            smooth(texture);
             Identifier id = Identifier.fromNamespaceAndPath(NAMESPACE, name);
-            Minecraft.getInstance().getTextureManager().register(id, texture);
+            Textures.register(id, "Hearth picture " + name, image, true);
             return new Tex(id, w, h);
         } catch (IOException | RuntimeException e) {
             System.err.println("[Hearth] Couldn't make a texture from a picture: " + e);
             return null;
-        }
-    }
-
-    private static void smooth(Object texture) {
-        try {
-            for (Method m : texture.getClass().getMethods()) {
-                Class<?>[] p = m.getParameterTypes();
-                if (m.getName().equals("setFilter") && p.length == 2 && p[0] == boolean.class && p[1] == boolean.class) {
-                    m.invoke(texture, true, false);
-                    return;
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {
         }
     }
 
@@ -161,9 +145,8 @@ public final class GuiImages {
                 }
             }
             String name = "img/" + (counter++);
-            DynamicTexture texture = new DynamicTexture(() -> "Hearth picture " + name, image);
             Identifier id = Identifier.fromNamespaceAndPath(NAMESPACE, name);
-            Minecraft.getInstance().getTextureManager().register(id, texture);
+            Textures.register(id, "Hearth picture " + name, image, false);
             return new Tex(id, w, h);
         } catch (Throwable t) {
             rawSetter = null;
@@ -267,11 +250,11 @@ public final class GuiImages {
 
     private static Object findPipeline(Class<?> pipelineType) {
         for (String className : new String[]{"net.minecraft.client.renderer.RenderPipelines",
-                "com.mojang.blaze3d.pipeline.RenderPipelines"}) {
+                "com.mojang.blaze3d.pipeline.RenderPipelines", "net.minecraft.client.gui.GuiPipeline"}) {
             try {
                 Class<?> holder = Class.forName(className);
                 for (Field f : holder.getFields()) {
-                    if (Modifier.isStatic(f.getModifiers()) && f.getName().equals("GUI_TEXTURED")
+                    if (Modifier.isStatic(f.getModifiers()) && (f.getName().equals("GUI_TEXTURED") || f.getName().equals("TEXTURED"))
                             && pipelineType.isAssignableFrom(f.getType())) {
                         return f.get(null);
                     }
@@ -280,6 +263,18 @@ public final class GuiImages {
             }
         }
         return null;
+    }
+
+    public static void drawRegion(GuiGraphicsExtractor graphics, Tex tex, int u, int v, int w, int h) {
+        lookUp(graphics);
+        if (blit12 != null) {
+            try {
+                blit12.invoke(graphics, pipeline, tex.id(), 0, 0, (float) u, (float) v, w, h, w, h, tex.width(), tex.height());
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                System.err.println("[Hearth] Couldn't draw part of a picture: " + e);
+                blit12 = null;
+            }
+        }
     }
 
     public static boolean draw(GuiGraphicsExtractor graphics, Tex tex, int x, int y, int drawW, int drawH) {

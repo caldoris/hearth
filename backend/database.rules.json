@@ -58,6 +58,22 @@
         }
       }
     },
+    "capes": {
+      "$uid": {
+        ".read": "auth != null && !root.child('bans').child(auth.uid).exists()",
+        ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
+        ".validate": "newData.child('png').isString() && newData.child('png').val().length < 200000"
+      }
+    },
+    "capelibrary": {
+      "$uid": {
+        ".read": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
+        ".write": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
+        "$id": {
+          ".validate": "!newData.exists() || (newData.child('png').isString() && newData.child('png').val().length < 200000 && newData.child('name').isString() && newData.child('name').val().length <= 40)"
+        }
+      }
+    },
     "archive": {
       "$uid": {
         ".read": "auth != null && !root.child('bans').child(auth.uid).exists() && auth.uid === $uid",
